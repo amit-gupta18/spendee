@@ -31,7 +31,7 @@ export async function seedIfEmpty(): Promise<void> {
   const today = todayIn(config.timezone);
   const docs = DAYS.flatMap((rows, i) =>
     rows.map(([description, amount, paymentMode, category, planned, feeKind, feeApp]) => ({
-      date: addDays(today, -(DAYS.length - 1 - i) - 1), // last 14 days, ending yesterday
+      date: addDays(today, -(DAYS.length - 1 - i)), // last 14 days, ending today (so "this week" is never empty)
       description,
       amount,
       paymentMode,
