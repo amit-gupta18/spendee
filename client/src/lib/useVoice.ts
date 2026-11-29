@@ -1,6 +1,6 @@
 "use client";
 
-import type { Expense, Health, ParsedItem, Settings, Summary } from "@shared/index";
+import type { CommandResult, Expense, FollowUp, Health, ParsedItem, PendingAction, Settings, Summary } from "@shared/index";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { beep, hasRecorder, hasWebSpeech, listenRecorder, listenWebSpeech, speakAudio, speakBrowser, stopSpeaking, type Listener } from "./speech";
@@ -11,6 +11,7 @@ export interface Pending {
   items: ParsedItem[];
   transcript: string;
   source: "ai" | "rules";
+  action?: PendingAction; // undo / settle waiting for "haan"
 }
 
 export interface QueryAnswer {
@@ -60,6 +61,9 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
   const [answer, setAnswer] = useState<QueryAnswer | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [wantText, setWantText] = useState(false);
+  const [followUp, setFollowUpState] = useState<FollowUp | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const followUpRef = useRef<FollowUp | null>(null);
 
   const pendingRef = useRef<Pending | null>(null);
   const listenerRef = useRef<Listener | null>(null);
@@ -77,6 +81,10 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
     pendingRef.current = p;
     setPendingState(p);
   };
+  const setFollowUp = (f: FollowUp | null) => {
+    followUpRef.current = f;
+    setFollowUpState(f);
+  };
 
   const say = useCallback(async (text: string) => {
     if (!text) return;
@@ -84,14 +92,15 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
     setPhase("speaking");
     const s = settingsRef.current;
     const speechLang = s?.speechLang === "hi-IN" ? "hi-IN" : "en-IN";
+    const rupeeWord = s?.replyLanguage === "english" ? "rupees" : "rupaye";
     try {
       if (s?.voiceOut === "openai" && healthRef.current?.ai === "on") {
         await speakAudio(await api.tts(text));
       } else {
-        await speakBrowser(text, speechLang);
+        await speakBrowser(text, speechLang, rupeeWord);
       }
     } catch {
-      await speakBrowser(text, speechLang);
+      await speakBrowser(text, speechLang, rupeeWord);
     }
     setPhase("idle");
   }, []);
@@ -99,6 +108,20 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
   // listen and handleText call each other (hands-free loop), so keep them in refs.
   const listenRef = useRef<() => Promise<void>>(async () => {});
   const handleTextRef = useRef<(text: string) => Promise<void>>(async () => {});
+
+  /** After any save: refresh, speak the summary, then (maybe) ask "Plan tha ya mann kiya?" hands-free. */
+  const afterSave = useCallback(
+    async (r: CommandResult, undoable: boolean) => {
+      setPending(null);
+      confusedRef.current = 0;
+      onSaved(r.summary);
+      setCanUndo(undoable);
+      if (r.followUp) setFollowUp(r.followUp);
+      await say(r.reply);
+      if (r.followUp) void listenRef.current();
+    },
+    [onSaved, say],
+  );
 
   const handleText = useCallback(
     async (raw: string) => {
@@ -109,21 +132,30 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
       setPhase("thinking");
       const l = settingsRef.current?.replyLanguage ?? "hinglish";
       try {
+        // Answer to "Plan tha ya mann kiya?" (or a brand-new entry, which falls through)
+        const fu = followUpRef.current;
+        if (fu) {
+          setFollowUp(null);
+          const r = await api.followup(text, fu.ids);
+          if (r.handled) {
+            if (r.summary) onSaved(r.summary);
+            await say(r.reply ?? "");
+            return;
+          }
+        }
+
         const current = pendingRef.current;
         if (current) {
           // A card is open: this is yes / no / a correction.
-          const r = await api.command(text, current.items, current.transcript);
+          const r = await api.command(text, current.items, current.transcript, current.action);
           if (r.action === "save") {
-            setPending(null);
-            confusedRef.current = 0;
-            onSaved(r.summary);
-            await say(r.reply);
+            await afterSave(r, !current.action);
           } else if (r.action === "cancel") {
             setPending(null);
             confusedRef.current = 0;
             await say(r.reply);
           } else if (r.action === "edit") {
-            setPending({ ...current, items: r.items });
+            setPending({ ...current, items: r.items, action: r.pendingAction ?? current.action });
             confusedRef.current = 0;
             await say(r.reply);
             void listenRef.current();
@@ -142,6 +174,11 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
           confusedRef.current = 0;
           await say(r.reply);
           void listenRef.current(); // hands-free: wait for "haan" / "nahi" / "300 tha"
+        } else if (r.type === "action") {
+          setPending({ items: [], transcript: r.transcript, source: "rules", action: r.action });
+          confusedRef.current = 0;
+          await say(r.reply);
+          void listenRef.current();
         } else if (r.type === "query") {
           setAnswer({ reply: r.reply, total: r.total, matches: r.matches });
           await say(r.reply);
@@ -160,7 +197,7 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
         setNotice({ kind: "error", text: msg });
       }
     },
-    [onSaved, say],
+    [onSaved, say, afterSave],
   );
 
   const listen = useCallback(async () => {
@@ -208,6 +245,12 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
       return;
     }
     if (!res.text) {
+      if (followUpRef.current) {
+        // No answer to "plan tha ya mann kiya?" is fine: leave it untagged.
+        setFollowUp(null);
+        setPhase("idle");
+        return;
+      }
       if (res.error === "network") setNotice({ kind: "error", text: MSG.network[l] });
       if (pendingRef.current) {
         // Don't loop forever waiting for a confirmation nobody is giving.
@@ -235,12 +278,23 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
     listenerRef.current?.abort();
     setPhase("thinking");
     try {
-      const r = await api.saveEntries(p.items, p.transcript);
-      setPending(null);
-      onSaved(r.summary);
-      await say(r.reply);
+      const r = await api.saveEntries(p.items, p.transcript, p.action);
+      await afterSave(r, !p.action);
     } catch (e) {
       setPhase("idle");
+      setNotice({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+    }
+  }, [afterSave]);
+
+  const undo = useCallback(async () => {
+    listenerRef.current?.abort();
+    setFollowUp(null);
+    setCanUndo(false);
+    try {
+      const r = await api.undo();
+      if (r.summary) onSaved(r.summary);
+      await say(r.reply);
+    } catch (e) {
       setNotice({ kind: "error", text: e instanceof Error ? e.message : String(e) });
     }
   }, [onSaved, say]);
@@ -248,6 +302,7 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
   const cancel = useCallback(async () => {
     listenerRef.current?.abort();
     setPending(null);
+    setCanUndo(false);
     await say(MSG.cancelled[settingsRef.current?.replyLanguage ?? "hinglish"]);
   }, [say]);
 
@@ -286,6 +341,9 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
     answer,
     notice,
     wantText,
+    followUp,
+    canUndo,
+    undo,
     voiceAvailable,
     aiOn,
     lang,

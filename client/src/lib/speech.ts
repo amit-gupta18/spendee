@@ -239,14 +239,15 @@ function pickVoice(lang: string): SpeechSynthesisVoice | undefined {
 }
 
 /** Speak with the browser. Resolves when finished (with a timeout, since Chrome sometimes skips onend). */
-export function speakBrowser(text: string, lang: string): Promise<void> {
+export function speakBrowser(text: string, lang: string, rupeeWord = "rupaye"): Promise<void> {
   if (!hasSpeechOut() || !text) return Promise.resolve();
   return new Promise((resolve) => {
     const synth = window.speechSynthesis;
     synth.cancel();
     // "₹1,840" reads badly in some voices; say "1840 rupees" instead.
-    const spoken = text.replace(/₹\s?([\d,]+)/g, (_, n: string) => `${n.replace(/,/g, "")} rupaye`);
+    const spoken = text.replace(/₹\s?([\d,]+)/g, (_, n: string) => `${n.replace(/,/g, "")} ${rupeeWord}`);
     const u = new SpeechSynthesisUtterance(spoken);
+    (u as SpeechSynthesisUtterance & { displayText?: string }).displayText = text; // what the screen shows
     u.lang = lang;
     const v = pickVoice(lang);
     if (v) u.voice = v;

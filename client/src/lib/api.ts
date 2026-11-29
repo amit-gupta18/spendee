@@ -1,4 +1,4 @@
-import type { CommandResult, Expense, Health, Loan, ParsedItem, ParseResult, Settings, Summary } from "@shared/index";
+import type { CommandResult, Expense, Health, Loan, ParsedItem, ParseResult, PendingAction, Settings, Summary } from "@shared/index";
 import { API_URL } from "./config";
 
 export class ApiError extends Error {
@@ -29,7 +29,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const json = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
 
-export type SaveResult = CommandResult & { summary?: Summary };
+export type SaveResult = CommandResult;
 
 export const api = {
   health: () => request<Health>("/api/health"),
@@ -38,8 +38,12 @@ export const api = {
   saveSettings: (s: Partial<Settings>) => request<Settings>("/api/settings", json(s, "PUT")),
 
   parse: (text: string) => request<ParseResult>("/api/parse", json({ text })),
-  command: (text: string, items: ParsedItem[], rawTranscript: string) => request<SaveResult>("/api/command", json({ text, items, rawTranscript })),
-  saveEntries: (items: ParsedItem[], rawTranscript: string) => request<SaveResult>("/api/entries", json({ items, rawTranscript })),
+  command: (text: string, items: ParsedItem[], rawTranscript: string, pendingAction?: PendingAction) =>
+    request<SaveResult>("/api/command", json({ text, items, rawTranscript, pendingAction })),
+  saveEntries: (items: ParsedItem[], rawTranscript: string, pendingAction?: PendingAction) =>
+    request<SaveResult>("/api/entries", json({ items, rawTranscript, pendingAction })),
+  followup: (text: string, ids: string[]) => request<{ handled: boolean; reply?: string; summary?: Summary }>("/api/followup", json({ text, ids })),
+  undo: () => request<{ ok: boolean; reply: string; summary?: Summary }>("/api/undo", json({})),
 
   transcribe: async (audio: Blob, lang: string) => {
     const fd = new FormData();
