@@ -28,6 +28,15 @@ export const CATEGORY_TYPE: Record<Category, SpendType> = {
 
 export type ReplyLanguage = "hinglish" | "english";
 
+export const FEE_KINDS = ["delivery", "platform", "handling", "convenience", "packaging", "small cart", "surge", "other"] as const;
+export type FeeKind = (typeof FEE_KINDS)[number];
+
+/** Fee X-ray: a hidden charge on an app order, logged separately from the order itself. */
+export interface Fee {
+  kind: FeeKind;
+  app: string;
+}
+
 export interface Split {
   total: number;
   people: number;
@@ -49,12 +58,25 @@ export interface ParsedItem {
   direction?: "lent" | "borrowed"; // loans
   planned?: boolean | null; // impulse vs planned (null = not asked)
   suspicious?: boolean; // big amount, needs a double check
+  fee?: Fee;
   confidence: number; // 0..1
+}
+
+/** Things the user can ask for by voice that change existing data. Always confirmed first. */
+export type PendingAction =
+  | { type: "undo"; batchId: string; label: string; count: number }
+  | { type: "settle"; person: string; direction: "lent" | "borrowed"; amount: number; outstanding: number };
+
+/** Asked right after saving a "Want": "Plan tha ya mann kiya?" */
+export interface FollowUp {
+  type: "planned";
+  ids: string[];
 }
 
 export type ParseResult =
   | { type: "entries"; items: ParsedItem[]; reply: string; source: "ai" | "rules"; transcript: string }
   | { type: "query"; reply: string; total: number; matches: Expense[]; source: "rules"; transcript: string }
+  | { type: "action"; action: PendingAction; reply: string; source: "rules"; transcript: string }
   | { type: "empty" | "unknown"; reply: string; source: "rules"; transcript: string };
 
 export type CommandAction = "save" | "cancel" | "edit" | "unknown";
@@ -63,6 +85,9 @@ export interface CommandResult {
   action: CommandAction;
   items: ParsedItem[];
   reply: string;
+  pendingAction?: PendingAction;
+  followUp?: FollowUp;
+  summary?: Summary;
 }
 
 export interface Expense {
@@ -75,6 +100,8 @@ export interface Expense {
   type: SpendType;
   split?: Split;
   planned?: boolean | null;
+  fee?: Fee;
+  batchId?: string;
   rawTranscript?: string;
   createdAt: string;
 }
@@ -94,6 +121,16 @@ export interface Settings {
   replyLanguage: ReplyLanguage;
   speechLang: "en-IN" | "hi-IN";
   voiceOut: "browser" | "openai";
+  askImpulse: boolean; // ask "Plan tha ya mann kiya?" after saving a Want
+}
+
+export interface FeeXray {
+  month: number; // total app fees this month
+  count: number;
+  appSpend: number; // orders + fees on apps that charged fees
+  percent: number | null; // fees as % of that app spend
+  byApp: { app: string; amount: number }[];
+  byKind: { kind: FeeKind; amount: number }[];
 }
 
 export interface Summary {
@@ -108,6 +145,7 @@ export interface Summary {
   iOwe: number;
   impulsePercent: number | null; // of entries tagged planned/impulse this month
   last7Days: { date: string; amount: number }[];
+  fees: FeeXray;
 }
 
 export interface Health {
