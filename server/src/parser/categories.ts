@@ -10,7 +10,7 @@ const RULES: [Category, RegExp][] = [
   ],
   [
     "Performance & Growth",
-    /\b(book|books|kitab|kitaab|course|udemy|coursera|class|classes|tuition|coaching|fees|fee|exam|form|notes|xerox|photocopy|printout|print|stationery|pen|pencil|copy|notebook|gym|protein|workshop|certification|laptop|software|subscription course|library)\b/,
+    /\b(book|books|kitab|kitaab|course|udemy|coursera|class|classes|tuition|coaching|college|semester|exam|admission|form|notes|xerox|photocopy|printout|print|stationery|pen|pencil|copy|notebook|gym|protein|workshop|certification|laptop|software|subscription course|library)\b/,
   ],
   [
     "Life Infrastructure",

@@ -14,6 +14,7 @@ export interface QuerySpec {
   type?: SpendType;
   paymentMode?: PaymentMode;
   loans?: boolean;
+  fees?: boolean;
 }
 
 const QUESTION = /\b(kitna|kitne|kitni|how much|kya kharcha|kharcha batao|hisaab batao|hisab batao|summary|total kya|what did i spend|how much did i|batao)\b/;
@@ -38,6 +39,14 @@ export function detectQuery(text: string, today: string): QuerySpec | null {
     spec = { from: weekStart(today), to: today, periodLabel: { hinglish: "Is hafte", english: "This week" } };
   }
 
+  const fees = /\b(fee|fees|charges|charge|platform|delivery charge|delivery fee|hidden)\b/.test(s);
+  if (fees) {
+    spec.fees = true;
+    // fee questions default to the whole month, not just this week
+    if (!/\b(aaj|today|kal|yesterday|hafte|hafta|week)\b/.test(s)) spec = { ...spec, from: monthStart(today), to: today, periodLabel: { hinglish: "Is mahine", english: "This month" } };
+    return spec;
+  }
+
   if (/\b(khana|khane|khaana|khaane|food|khane peene|khana peena|eating)\b/.test(s)) spec.food = true;
   else if (/\b(travel|auto|cab|transport|aane jaane|safar|commute)\b/.test(s)) spec.category = "Life Infrastructure";
   else if (/\b(udhaar|udhar|loan|kisko|kiske)\b/.test(s)) spec.loans = true;
@@ -54,6 +63,7 @@ export function detectQuery(text: string, today: string): QuerySpec | null {
 
 export function queryLabel(spec: QuerySpec, lang: ReplyLanguage): string {
   const h = lang === "hinglish";
+  if (spec.fees) return h ? "app fees mein" : "on app fees";
   if (spec.food) return h ? "khane pe" : "on food";
   if (spec.category === "Life Infrastructure") return h ? "zaroori cheezon aur travel pe" : "on essentials and travel";
   if (spec.category) return h ? `${spec.category} pe` : `on ${spec.category}`;

@@ -72,12 +72,21 @@ export function confirmReply(items: ParsedItem[], today: string, lang: ReplyLang
   let text = items.length > 1
     ? `${H(lang) ? `${items.length} entries` : `${items.length} entries`}: ${lines.join("; ")}${sameMode ? (H(lang) ? `, sab ${items[0].paymentMode}` : `, all ${items[0].paymentMode}`) : ""}.`
     : `${lines[0]}.`;
+  const fees = items.filter((i) => i.fee && i.amount !== null);
+  if (fees.length) {
+    const feeTotal = fees.reduce((sum, i) => sum + (i.amount ?? 0), 0);
+    const orderTotal = items.filter((i) => !i.fee && i.kind === "expense").reduce((sum, i) => sum + (i.amount ?? 0), 0);
+    const pct = orderTotal > 0 ? Math.round((feeTotal / orderTotal) * 100) : null;
+    text += H(lang)
+      ? ` Fees ${formatINR(feeTotal)}${pct !== null ? `, order ka ${pct}% extra` : ""}.`
+      : ` Fees: ${formatINR(feeTotal)}${pct !== null ? `, ${pct}% on top of the order` : ""}.`;
+  }
   const guessed = items.find((i) => i.paymentModeGuessed && i.kind === "expense");
   if (guessed) text += H(lang) ? ` ${guessed.paymentMode} maan liya.` : ` I assumed ${guessed.paymentMode}.`;
   return `${text} ${H(lang) ? "Save karun?" : "Shall I save?"}`;
 }
 
-export function savedReply(summary: Summary, lang: ReplyLanguage, savedCount: number, skipped: string[]): string {
+export function savedReply(summary: Summary, lang: ReplyLanguage, savedCount: number, skipped: string[], feesSaved = 0, askPlanned = false): string {
   const parts: string[] = [];
   parts.push(H(lang) ? (savedCount > 1 ? `${savedCount} entries saved.` : "Saved.") : savedCount > 1 ? `Saved ${savedCount} entries.` : "Saved.");
   if (skipped.length) parts.push(H(lang) ? `${skipped.join(", ")} chhod diya, amount nahi mila.` : `Skipped ${skipped.join(", ")}: no amount.`);
@@ -92,6 +101,10 @@ export function savedReply(summary: Summary, lang: ReplyLanguage, savedCount: nu
   } else if (summary.weekPercent >= 80) {
     parts.push(H(lang) ? `Dhyaan dijiye, limit ka ${summary.weekPercent}% ho gaya.` : `Heads up: ${summary.weekPercent}% of your weekly limit is used.`);
   }
+  if (feesSaved > 0 && summary.fees.month > 0) {
+    parts.push(H(lang) ? `Is mahine sirf app fees mein ${formatINR(summary.fees.month)} gaye.` : `This month you've paid ${formatINR(summary.fees.month)} in app fees alone.`);
+  }
+  if (askPlanned) parts.push(H(lang) ? "Waise, plan tha ya mann kiya?" : "By the way, was it planned or an impulse?");
   return parts.join(" ");
 }
 
