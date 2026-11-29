@@ -78,8 +78,17 @@ export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRem
                 </select>
                 <span className="chip">{dayLabel(it.date)}</span>
                 {it.kind === "expense" && <span className="muted small">{it.category}</span>}
-                {it.planned === false && <span className="chip chip-impulse">⚡ impulse</span>}
-                {it.planned === true && <span className="chip">✓ planned</span>}
+                {it.fee && <span className="chip chip-fee">🧾 {it.fee.kind === "other" ? "fee" : `${it.fee.kind} fee`}</span>}
+                {it.kind === "expense" && !it.fee && it.type === "Want" && (
+                  <button
+                    type="button"
+                    className={`chip chip-toggle ${it.planned === false ? "chip-impulse" : ""}`}
+                    onClick={() => onChange(i, { planned: it.planned === null || it.planned === undefined ? false : it.planned === false ? true : null })}
+                    title={h ? "Plan tha ya mann kiya?" : "Planned or impulse?"}
+                  >
+                    {it.planned === false ? "⚡ mann kiya" : it.planned === true ? "✓ plan tha" : h ? "plan / mann?" : "planned?"}
+                  </button>
+                )}
                 <button type="button" className="ci-remove" onClick={() => onRemove(i)} aria-label="Remove item">✕</button>
               </div>
               {it.split && it.amount !== null && (

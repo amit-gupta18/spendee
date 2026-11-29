@@ -11,6 +11,7 @@ export function ExpenseRow({ e, onClick }: { e: Expense; onClick?: () => void })
           {e.description}
           {e.split && <span className="chip small-chip">÷{e.split.people}</span>}
           {e.planned === false && <span className="chip small-chip chip-impulse">⚡</span>}
+          {e.fee && <span className="chip small-chip chip-fee">🧾 fee</span>}
         </span>
         <span className="row-sub">
           <span className={`dot ${TYPE_CLASS[e.type]}`} /> {e.category} · {e.paymentMode}
