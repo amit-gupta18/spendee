@@ -1,0 +1,197 @@
+import type { ParsedItem, PaymentMode } from "../../../shared/index";
+import { LARGE_AMOUNT } from "../config";
+import { categorize } from "./categories";
+import { findDate } from "./dates";
+import { normalize, segments, STOPWORDS, titleCase } from "./normalize";
+import { findPaymentMode, stripPaymentMode } from "./payment";
+import { findLoan, findPlanned, findSplit } from "./splitLoan";
+
+export interface ParseContext {
+  today: string; // YYYY-MM-DD
+  lastMode?: PaymentMode | null;
+  avgAmount?: number | null; // average expense amount, for "10x average" checks
+}
+
+interface Draft {
+  description: string;
+  amount: number | null;
+  mode: PaymentMode | null;
+  date: string | null;
+  segIndex: number;
+  loan?: { direction: "lent" | "borrowed"; person: string };
+  planned: boolean | null;
+}
+
+const isNum = (t: string) => /^\d+(\.\d+)?$/.test(t);
+const contentWords = (tokens: string[]) => tokens.filter((t) => !isNum(t) && !STOPWORDS.has(t) && t.length > 0);
+
+/**
+ * Rule-based Hinglish parser. Works with no API key and no network.
+ * Returns one ParsedItem per expense/loan heard, in spoken order.
+ */
+export function parseRules(text: string, ctx: ParseContext): ParsedItem[] {
+  const norm = normalize(text);
+  if (!norm) return [];
+
+  const drafts: Draft[] = [];
+  let globalMode: PaymentMode | null = null;
+  let allMode: PaymentMode | null = null;
+  let globalDate: string | null = null;
+  let globalPlanned: boolean | null = null;
+  const split: { people?: number; paidByMe?: boolean; payer?: string; segIndex?: number } = {};
+
+  segments(norm).forEach((rawSeg, segIndex) => {
+    let seg = rawSeg;
+
+    // 1. split info ("teen log the", "maine pay kiya")
+    const sp = findSplit(seg);
+    if (sp.people) {
+      split.people = sp.people;
+      split.segIndex = segIndex;
+    }
+    if (sp.paidByMe !== undefined) {
+      split.paidByMe = sp.paidByMe;
+      split.payer = sp.payer;
+    }
+    seg = sp.rest;
+
+    // 2. impulse vs planned
+    const pl = findPlanned(seg);
+    seg = pl.rest;
+
+    // 3. date
+    let tokens = seg.split(" ").filter(Boolean);
+    const dh = findDate(tokens, ctx.today);
+    let segDate: string | null = null;
+    if (dh) {
+      segDate = dh.date;
+      tokens = tokens.filter((_, i) => !dh.used.includes(i));
+    }
+    seg = tokens.join(" ");
+
+    // 4. payment mode
+    const pm = findPaymentMode(seg);
+    if (pm) seg = stripPaymentMode(seg);
+
+    // 5. loan
+    const loan = findLoan(seg);
+    if (loan) seg = loan.rest;
+
+    tokens = seg.split(" ").filter(Boolean);
+    const amountIdx = tokens.map((t, i) => (isNum(t) ? i : -1)).filter((i) => i >= 0);
+
+    if (amountIdx.length === 0) {
+      const words = contentWords(tokens);
+      // Clause with no amount: either a modifier ("sab cash", "kal") or an item missing its amount ("momos").
+      if (segDate && !globalDate) globalDate = segDate;
+      if (pl.planned !== null) globalPlanned = pl.planned;
+      if (pm) {
+        if (pm.all || words.length === 0) allMode = pm.mode;
+        else globalMode = pm.mode;
+      }
+      if (words.length > 0 && !loan) {
+        drafts.push({ description: titleCase(words.join(" ")), amount: null, mode: pm?.mode ?? null, date: segDate, segIndex, planned: pl.planned });
+      } else if (loan) {
+        drafts.push({ description: "", amount: null, mode: null, date: segDate, segIndex, loan, planned: null });
+      }
+      return;
+    }
+
+    if (segDate && !globalDate) globalDate = segDate;
+
+    // Group words around numbers. "chai 20 samosa 30" → prefix mode; "200 ka momos" → suffix mode.
+    const chunks: string[][] = [];
+    let start = 0;
+    for (const idx of amountIdx) {
+      chunks.push(tokens.slice(start, idx));
+      start = idx + 1;
+    }
+    chunks.push(tokens.slice(start));
+    const prefixMode = contentWords(chunks[0]).length > 0 || contentWords(chunks[chunks.length - 1]).length === 0;
+
+    amountIdx.forEach((idx, k) => {
+      let words = contentWords(prefixMode ? chunks[k] : chunks[k + 1]);
+      // trailing description after the last number in prefix mode ("chai 20 samosa 30 wala nashta") is ignored
+      if (prefixMode && k === amountIdx.length - 1 && words.length === 0) words = contentWords(chunks[k + 1]);
+      drafts.push({
+        description: titleCase(words.join(" ")),
+        amount: Number(tokens[idx]),
+        mode: pm && !pm.all ? pm.mode : null,
+        date: segDate,
+        segIndex,
+        loan: loan ? { direction: loan.direction, person: loan.person } : undefined,
+        planned: pl.planned,
+      });
+    });
+    if (pm?.all) allMode = pm.mode;
+    // A mode spoken once in a multi-item clause applies to all of its items.
+  });
+
+  // Apply split to the right item: same clause as the people count, else the only/last priced item.
+  let splitTarget: Draft | undefined;
+  if (split.people) {
+    const priced = drafts.filter((d) => d.amount !== null && !d.loan);
+    splitTarget = priced.find((d) => d.segIndex === split.segIndex) ?? priced[priced.length - 1];
+  }
+
+  return drafts.map((d): ParsedItem => {
+    const explicitMode = d.mode ?? allMode ?? globalMode;
+    const paymentMode = explicitMode ?? ctx.lastMode ?? "UPI";
+    const date = d.date ?? globalDate ?? ctx.today;
+    const planned = d.planned ?? globalPlanned;
+
+    if (d.loan) {
+      return {
+        kind: "loan",
+        description: d.loan.direction === "lent" ? `Udhaar diya: ${d.loan.person}` : `Udhaar liya: ${d.loan.person}`,
+        amount: d.amount,
+        paymentMode,
+        paymentModeGuessed: !explicitMode,
+        category: "Relationships & Generosity",
+        type: "Want",
+        date,
+        person: d.loan.person,
+        direction: d.loan.direction,
+        planned: null,
+        confidence: d.amount === null ? 0.4 : d.loan.person === "Someone" ? 0.6 : 0.9,
+      };
+    }
+
+    const description = d.description || "Kharcha";
+    const cat = categorize(description);
+    let amount = d.amount;
+    let itemSplit: ParsedItem["split"];
+    if (d === splitTarget && amount !== null && split.people) {
+      itemSplit = { total: amount, people: split.people, paidByMe: split.paidByMe ?? true };
+      amount = Math.round(amount / split.people);
+    }
+
+    let confidence = 0.95;
+    if (amount === null) confidence = 0.4;
+    if (!d.description) confidence -= 0.35;
+    if (!cat.matched) confidence -= 0.15;
+
+    return {
+      kind: "expense",
+      description,
+      amount,
+      paymentMode,
+      paymentModeGuessed: !explicitMode,
+      category: cat.category,
+      type: cat.type,
+      date,
+      split: itemSplit,
+      planned,
+      suspicious: isSuspicious(itemSplit?.total ?? amount, ctx.avgAmount),
+      confidence: Math.max(0.1, Math.round(confidence * 100) / 100),
+    };
+  });
+}
+
+export function isSuspicious(amount: number | null, avg?: number | null): boolean {
+  if (amount === null) return false;
+  if (amount > LARGE_AMOUNT) return true;
+  return !!avg && avg > 0 && amount >= 10 * avg && amount >= 1000;
+}
+
+export { normalize } from "./normalize";
