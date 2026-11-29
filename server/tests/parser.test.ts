@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseCommand } from "../src/parser/commands";
+import { detectAction } from "../src/parser/actions";
+import { parseCommand, plannedAnswer, yesNo } from "../src/parser/commands";
 import { addDays, findDate, weekStart } from "../src/parser/dates";
 import { parseRules } from "../src/parser/index";
 import { normalize } from "../src/parser/normalize";
@@ -223,4 +224,83 @@ describe("Devanagari (Chrome hi-IN output)", () => {
     assert.equal(i.direction, "lent");
   });
   it("हाँ saves", () => assert.equal(parseCommand("हाँ", parseRules("momos 200", ctx), { today, lang: "hinglish", avgAmount: 150 }).action, "save"));
+});
+
+describe("fee X-ray", () => {
+  it("Swiggy 249, delivery fee 30, platform fee 10", () => {
+    const items = parseRules("Swiggy 249, delivery fee 30, platform fee 10", ctx);
+    assert.deepEqual(items.map((i) => [i.description, i.amount, i.fee?.kind ?? null]), [
+      ["Swiggy", 249, null],
+      ["Swiggy delivery fee", 30, "delivery"],
+      ["Swiggy platform fee", 10, "platform"],
+    ]);
+    assert.equal(items[1].fee?.app, "Swiggy");
+  });
+  it("fee included in total: Zepto 320 jisme 45 fees", () => {
+    const items = parseRules("Zepto 320 jisme 45 fees", ctx);
+    assert.deepEqual(items.map((i) => [i.description, i.amount]), [["Zepto", 275], ["Zepto fees", 45]]);
+  });
+  it("bare 'delivery 30' after an app", () => {
+    const items = parseRules("swiggy pe 249 diye delivery 30", ctx);
+    assert.equal(items[1].fee?.kind, "delivery");
+  });
+  it("fees take the order's category", () => {
+    const items = parseRules("Blinkit 132 handling charge 15", ctx);
+    assert.equal(items[1].category, "Life Infrastructure");
+  });
+  it("college fees is not an app fee", () => {
+    const i = one("college fees 5000");
+    assert.equal(i.fee, undefined);
+    assert.equal(i.category, "Performance & Growth");
+  });
+  it("mess fees is a need, not an app fee", () => {
+    const i = one("mess fees 450");
+    assert.equal(i.fee, undefined);
+    assert.equal(i.category, "Life Infrastructure");
+  });
+  it("split ignores the service charge", () => {
+    const items = parseRules("Dinner 900, service charge 90, teen log the", ctx);
+    assert.equal(items[0].split?.people, 3);
+    assert.equal(items[1].split, undefined);
+    assert.equal(items[1].fee?.kind, "convenience");
+  });
+  it("confirm reply mentions fee share", () => {
+    const r = parseCommand("swiggy 249 tha", parseRules("Swiggy 249, delivery fee 30, platform fee 10", ctx), { today, lang: "hinglish", avgAmount: 150 });
+    assert.match(r.reply, /Fees ₹40/);
+  });
+  it("question about fees", () => {
+    const q = detectQuery("app fees mein kitna gaya", today)!;
+    assert.equal(q.fees, true);
+    assert.equal(q.from, "2026-11-01");
+  });
+});
+
+describe("voice actions", () => {
+  it("last wala hatao → undo", () => assert.deepEqual(detectAction("last wala hatao"), { type: "undo" }));
+  it("undo", () => assert.deepEqual(detectAction("undo"), { type: "undo" }));
+  it("galti ho gayi pichli entry delete karo", () => assert.equal(detectAction("galti ho gayi pichli entry delete karo")?.type, "undo"));
+  it("Rahul ne 500 wapas kar diye → settle lent", () =>
+    assert.deepEqual(detectAction("Rahul ne 500 wapas kar diye"), { type: "settle", person: "Rahul", direction: "lent", amount: 500 }));
+  it("maine Priya ko 150 lauta diye → settle borrowed", () =>
+    assert.deepEqual(detectAction("maine Priya ko 150 lauta diye"), { type: "settle", person: "Priya", direction: "borrowed", amount: 150 }));
+  it("Ankit ne paise wapas kiye (no amount)", () => assert.deepEqual(detectAction("Ankit ne paise wapas kiye"), { type: "settle", person: "Ankit", direction: "lent", amount: null }));
+  it("a normal entry is not an action", () => assert.equal(detectAction("momos 200 upi"), null));
+  it("a loan is not a settlement", () => assert.equal(detectAction("Rahul ko 500 udhaar diye"), null));
+});
+
+describe("impulse follow-up", () => {
+  it("mann kiya → impulse", () => assert.equal(plannedAnswer("bas mann kiya"), false));
+  it("plan tha → planned", () => assert.equal(plannedAnswer("plan tha"), true));
+  it("pata nahi → skip", () => assert.equal(plannedAnswer("pata nahi"), "skip"));
+  it("a new entry is not an answer", () => assert.equal(plannedAnswer("chai 20"), null));
+  it("'haan, mann kiya' saves and tags in one go", () => {
+    const r = parseCommand("haan, mann kiya", parseRules("Momos 200 UPI", ctx), { today, lang: "hinglish", avgAmount: 150 });
+    assert.equal(r.action, "save");
+    assert.equal(r.items[0].planned, false);
+  });
+  it("yes/no helper", () => {
+    assert.equal(yesNo("haan kar do"), "yes");
+    assert.equal(yesNo("nahi rehne do"), "no");
+    assert.equal(yesNo("pata nahi kya"), "no");
+  });
 });
