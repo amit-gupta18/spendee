@@ -3,8 +3,10 @@
 import type { Expense, Summary } from "@shared/index";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ActionCard } from "@/components/ActionCard";
 import { ConfirmCard } from "@/components/ConfirmCard";
 import { ExpenseList } from "@/components/ExpenseList";
+import { FeeXray } from "@/components/FeeXray";
 import { MicButton } from "@/components/MicButton";
 import { SpendBar } from "@/components/SpendBar";
 import { StatusBadges } from "@/components/StatusBadges";
@@ -95,6 +97,18 @@ export default function Home() {
           <p className="bubble bubble-user">“{v.phase === "listening" ? v.interim || "…" : v.heard}”</p>
         )}
         {v.reply && !v.pending && <p className="bubble bubble-bot">🗣️ {v.reply}</p>}
+        {v.followUp && !v.pending && (
+          <div className="followup">
+            <button type="button" className="btn btn-small" onClick={() => void v.submitText("plan tha")}>✓ {h ? "Plan tha" : "Planned"}</button>
+            <button type="button" className="btn btn-small chip-impulse" onClick={() => void v.submitText("mann kiya")}>⚡ {h ? "Mann kiya" : "Impulse"}</button>
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => void v.submitText("skip")}>{h ? "Chhodo" : "Skip"}</button>
+          </div>
+        )}
+        {v.canUndo && !v.pending && !v.followUp && v.phase === "idle" && (
+          <div className="after-save">
+            <button type="button" className="link" onClick={() => void v.undo()}>↩ {h ? "Undo (ya boliye “last wala hatao”)" : "Undo (or say “undo”)"}</button>
+          </div>
+        )}
 
         <form className="textbox" onSubmit={submit}>
           <input
@@ -178,6 +192,8 @@ export default function Home() {
         </section>
       )}
 
+      {summary && <FeeXray fees={summary.fees} lang={v.lang} />}
+
       <section className="card">
         <div className="card-head">
           <h2>{h ? "Haal ki entries" : "Recent"}</h2>
@@ -186,7 +202,18 @@ export default function Home() {
         {ready ? <ExpenseList expenses={recent} groupByDay={false} /> : <p className="muted center">…</p>}
       </section>
 
-      {v.pending && (
+      {v.pending?.action && (
+        <ActionCard
+          action={v.pending.action}
+          reply={v.reply}
+          phase={v.phase}
+          lang={v.lang}
+          onYes={v.save}
+          onNo={v.cancel}
+          onListen={v.phase === "listening" ? v.stopListening : v.listen}
+        />
+      )}
+      {v.pending && !v.pending.action && (
         <ConfirmCard
           items={v.pending.items}
           reply={v.reply}

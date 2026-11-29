@@ -256,3 +256,21 @@ h2 { font-size: 1.05rem; }
 .tabs button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
 .plain { padding-left: 18px; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .tagline { font-size: 1.25rem; font-weight: 700; margin-top: 6px; }
+
+/* fee x-ray, actions, follow-up */
+.chip-fee { background: color-mix(in srgb, var(--need) 14%, transparent); color: var(--need); border-color: transparent; }
+.chip-toggle { cursor: pointer; font: inherit; font-size: 0.76rem; font-weight: 600; }
+.fee-big { margin: 4px 0 2px; font-size: 1.05rem; }
+.fee-big strong { font-size: 1.6rem; color: var(--red); }
+.fee-apps { list-style: none; padding: 0; margin: 12px 0 8px; display: flex; flex-direction: column; gap: 8px; }
+.fee-apps li { display: grid; grid-template-columns: 84px 1fr 56px; align-items: center; gap: 8px; font-size: 0.88rem; }
+.fee-app { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fee-track { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.fee-track span { display: block; height: 100%; background: var(--red); opacity: 0.75; border-radius: 999px; }
+.fee-amt { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.action-body { padding: 8px 4px 4px; }
+.settle { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.settle-person { font-size: 1.3rem; font-weight: 800; }
+.settle .pos, .settle .neg { font-size: 1.15rem; font-weight: 700; }
+.followup { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+.after-save { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; }

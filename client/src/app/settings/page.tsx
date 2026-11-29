@@ -83,6 +83,14 @@ export default function SettingsPage() {
               🔊 Test voice
             </button>
           </fieldset>
+          <fieldset>
+            <legend>Impulse check</legend>
+            <div className="seg-control">
+              <button className={settings.askImpulse ? "active" : ""} onClick={() => update({ askImpulse: true })}>Ask “Plan tha ya mann kiya?”</button>
+              <button className={!settings.askImpulse ? "active" : ""} onClick={() => update({ askImpulse: false })}>Don’t ask</button>
+            </div>
+            <p className="muted small">After saving a Want, {APP_NAME} asks once if it was planned. Saying “momos 200, mann kiya” tags it in one go.</p>
+          </fieldset>
           {saved && <p className="muted small">{saved}</p>}
         </section>
       )}

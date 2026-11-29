@@ -9,5 +9,9 @@ export const EXAMPLE_PHRASES = [
   "Kal Swiggy pe 249 diye",
   "Dinner 900, teen log the, maine pay kiya",
   "Rahul ko 500 udhaar diye",
+  "Swiggy 249, delivery fee 30, platform fee 10",
   "Is hafte khane pe kitna gaya?",
+  "App fees mein kitna gaya?",
+  "Ankit ne 200 wapas kar diye",
+  "Last wala hatao",
 ];
