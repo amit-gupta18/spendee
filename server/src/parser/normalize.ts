@@ -3,12 +3,37 @@ import { applySelfCorrection, normalizeDigitForms, wordsToDigits } from "./numbe
 const FILLERS = /\b(umm+|um+|uhh*|uh+|hmm+|haan toh|matlab|basically|you know|like|accha|acha|achha|achcha|yaar|toh|so yeah|actually|okay so|ok so)\b/g;
 const CURRENCY = /\b(rupaye|rupaiye|rupees|rupee|rupay|rupiya|rupya|rupe|rs|inr|bucks|ka rupaya)\b/g;
 
+// Chrome returns Devanagari when the speech language is hi-IN. Map the words that matter
+// (numbers, dates, modes, yes/no, loan words) to the Roman forms the parser knows.
+const DEVANAGARI: Record<string, string> = {
+  "एक": "ek", "दो": "do", "तीन": "teen", "चार": "char", "पांच": "paanch", "पाँच": "paanch", "छह": "chhe", "छः": "chhe",
+  "सात": "saat", "आठ": "aath", "नौ": "nau", "दस": "das", "बीस": "bees", "पच्चीस": "pachis", "तीस": "tees",
+  "चालीस": "chalis", "पचास": "pachas", "साठ": "saath", "सत्तर": "sattar", "अस्सी": "assi", "नब्बे": "nabbe",
+  "सौ": "sau", "हज़ार": "hazaar", "हजार": "hazaar", "लाख": "lakh", "डेढ़": "dedh", "डेढ": "dedh", "ढाई": "dhai",
+  "साढ़े": "sade", "साढे": "sade", "सवा": "sava", "पौने": "paune",
+  "आज": "aaj", "कल": "kal", "परसों": "parso", "दिन": "din", "पहले": "pehle",
+  "कैश": "cash", "नकद": "cash", "नक़द": "cash", "यूपीआई": "upi", "कार्ड": "card",
+  "हाँ": "haan", "हां": "haan", "हा": "haan", "जी": "ji", "नहीं": "nahi", "नही": "nahi", "ठीक": "theek",
+  "उधार": "udhaar", "को": "ko", "से": "se", "ने": "ne", "दिए": "diye", "दिया": "diya", "लिए": "liye", "लिया": "liya",
+  "लोग": "log", "मैंने": "maine", "पे": "pe", "पर": "par", "का": "ka", "के": "ke", "की": "ki", "में": "mein", "था": "tha",
+  "रुपये": "rupaye", "रुपए": "rupaye", "रूपये": "rupaye", "और": "aur",
+};
+
+function romanizeDevanagari(s: string): string {
+  if (!/[\u0900-\u097F]/.test(s)) return s;
+  return s
+    .replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+    .split(/(\s+|,)/)
+    .map((t) => DEVANAGARI[t] ?? t)
+    .join("");
+}
+
 /**
  * Lowercase, separate punctuation into " , " tokens, turn spoken numbers into digits,
  * resolve self-corrections and drop fillers. Output is a single-space-separated string.
  */
 export function normalize(raw: string): string {
-  let s = ` ${raw.toLowerCase()} `;
+  let s = ` ${romanizeDevanagari(raw).toLowerCase()} `;
   s = s.replace(/₹\s*/g, " ").replace(/\brs\.\s*/g, " ");
   s = s.replace(/\bu\s?\.?\s?p\s?\.?\s?i\b/g, "upi").replace(/\bg-?pay\b/g, "gpay");
   s = s.replace(/[।॥]/g, ","); // Devanagari danda

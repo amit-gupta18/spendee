@@ -62,7 +62,7 @@ export function findLoan(seg: string): LoanHit | null {
   else direction = "lent";
 
   let person = "";
-  const isName = (w?: string) => !!w && /^[a-z]+$/.test(w) && !STOPWORDS.has(w) && !LOAN_RE.test(w);
+  const isName = (w?: string) => !!w && /^[a-z\u0900-\u097F]+$/.test(w) && !STOPWORDS.has(w) && !LOAN_RE.test(w);
   for (let i = 0; i < tokens.length; i++) {
     if (["ko", "se", "ne"].includes(tokens[i]) && isName(tokens[i - 1])) {
       person = tokens[i - 1];

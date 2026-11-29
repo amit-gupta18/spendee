@@ -203,3 +203,24 @@ describe("voice questions", () => {
   it("aaj kitna kharcha hua", () => assert.equal(detectQuery("aaj kitna kharcha hua", today)!.from, today));
   it("an entry is not a question", () => assert.equal(detectQuery("momos 200 upi", today), null));
 });
+
+describe("Devanagari (Chrome hi-IN output)", () => {
+  it("मोमोज दो सौ यूपीआई", () => {
+    const i = one("मोमोज दो सौ यूपीआई");
+    assert.equal(i.amount, 200);
+    assert.equal(i.paymentMode, "UPI");
+  });
+  it("कल चाय ५० कैश", () => {
+    const i = one("कल चाय ५० कैश");
+    assert.equal(i.amount, 50);
+    assert.equal(i.date, "2026-11-28");
+    assert.equal(i.paymentMode, "Cash");
+  });
+  it("राहुल को ५०० उधार दिए", () => {
+    const i = one("राहुल को ५०० उधार दिए");
+    assert.equal(i.kind, "loan");
+    assert.equal(i.person, "राहुल");
+    assert.equal(i.direction, "lent");
+  });
+  it("हाँ saves", () => assert.equal(parseCommand("हाँ", parseRules("momos 200", ctx), { today, lang: "hinglish", avgAmount: 150 }).action, "save"));
+});
