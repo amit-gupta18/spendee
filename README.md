@@ -48,7 +48,12 @@ With a key, audio is transcribed by OpenAI and parsed by a small OpenAI model, w
 | **Momos** | *"Momos kitne ka tha?"* → say **"dedh sau"** |
 | **Laptop 45000** | *"₹45,000 sahi hai ya ₹4,500?"* |
 | **Is hafte khane pe kitna gaya?** | Spoken answer plus the matching entries |
+| **Swiggy 249, delivery fee 30, platform fee 10** | **Fee X-ray**: fees logged separately. *"Fees ₹40, order ka 16% extra"*, plus a dashboard card: *"₹257 sirf app fees mein gaye"* |
+| **Zepto 320 jisme 45 fees** | Zepto ₹275 + Zepto fees ₹45 |
+| **App fees mein kitna gaya?** | *"Is mahine app fees mein ₹177… itne mein 8 chai aa jaati!"* |
 | **Chips 40 mann kiya** | Tagged as an impulse buy (shows up in the impulse % on the dashboard) |
+| **Ankit ne 200 wapas kar diye** | Settles Ankit's loan (partly or fully), after you confirm |
+| **Last wala hatao** / **undo** | Removes everything saved by the last confirmation, after you confirm |
 
 **While the confirm card is open** (it listens hands-free after asking *"Save karun?"*):
 
@@ -62,7 +67,9 @@ With a key, audio is transcribed by OpenAI and parsed by a small OpenAI model, w
 | *samosa 40 tha* | Changes one item in a multi-item card |
 | *4 log the* | Re-splits the bill |
 
-Nothing is ever saved without a confirmation. After saving you hear: *"Saved. Is hafte ₹1,840 out of ₹2,500 kharch hua."*, plus a warning once you cross 80% of your weekly limit.
+Nothing is ever saved, deleted or settled without a confirmation. After saving you hear: *"Saved. Is hafte ₹1,840 out of ₹2,500 kharch hua."*, plus a warning once you cross 80% of your weekly limit.
+
+After saving a *Want*, it asks once, hands-free: *"Waise, plan tha ya mann kiya?"*. Answer *"mann kiya"* or *"plan tha"*, or just stay quiet. Saying *"haan, mann kiya"* on the card tags and saves in one go. This feeds the **impulse %** on the dashboard and can be switched off in Settings.
 
 ### What the parser handles
 
@@ -97,6 +104,8 @@ Express + TypeScript API :4000
   POST /api/parse       utterance → entries to confirm, or an answer to a question
   POST /api/command     yes / no / "300 tha" on the open card (saves on yes)
   POST /api/entries     save confirmed entries (button tap)
+  POST /api/followup    answer to "plan tha ya mann kiya?"
+  POST /api/undo        one-tap undo of the last saved batch
   POST /api/tts         OpenAI voice (optional)
   /api/expenses  /api/loans  /api/summary  /api/settings
         │
@@ -116,10 +125,11 @@ client/   Next.js (App Router): screens /, /expenses, /settings
           components/  MicButton, ConfirmCard, SpendBar, ExpenseList
           lib/         api.ts, speech.ts, useVoice.ts (hands-free voice loop)
 server/   Express API
-          src/parser/  numbers, dates, payment, categories, splitLoan, commands, query, reply
+          src/parser/  numbers, dates, payment, categories, splitLoan, fees, actions, commands, query, reply
           src/ai/      OpenAI transcription, parsing (structured output), TTS
           src/db/      models, demo seed
           tests/       parser tests (demo phrases + edge cases)
+e2e/      end-to-end voice tests (Playwright + a scripted fake microphone)
 shared/   APP_NAME, categories, payment modes, shared types
 ```
 
@@ -135,9 +145,15 @@ MONGODB_URI=mongodb://localhost:27017/expense npm run dev
 # Client
 cd client && npm install && npm run dev
 
-# Parser tests
+# Parser tests (90 cases: demo phrases, numbers, dates, fees, commands, actions)
 cd server && npm test
+
+# End-to-end voice tests against a running app (19 scenarios)
+docker compose up -d
+cd e2e && npm install && npx playwright install chromium && npm test
 ```
+
+The e2e suite swaps the browser's speech recognition for a scripted fake microphone and records everything the app says back, so the real hands-free loop is tested: log → correct by voice → confirm → impulse follow-up, plus splits, loans and settling, fee X-ray, undo, cancel, large-amount checks, noise, gibberish, voice questions, mic denied, a non-Chrome browser and English replies.
 
 ### Environment variables (all optional)
 
@@ -166,4 +182,4 @@ OPENAI_API_KEY=sk-...                         # server only, never committed
 
 ## Roadmap
 
-Auto-detect UPI payments and ask *"₹200 kahan gaya?"*, regional languages, a "fee X-ray" for app platform and delivery fees, a coin system, finance notes, yearly heatmap, CSV export, and accounts.
+Auto-detect UPI payments and ask *"₹200 kahan gaya?"*, regional languages, auto-reading fees from order receipts, a coin system, finance notes, yearly heatmap, CSV export, and accounts.
