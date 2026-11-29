@@ -125,6 +125,7 @@ settings.put("/", async (req, res) => {
   if (b.replyLanguage === "hinglish" || b.replyLanguage === "english") update.replyLanguage = b.replyLanguage;
   if (b.speechLang === "en-IN" || b.speechLang === "hi-IN") update.speechLang = b.speechLang;
   if (b.voiceOut === "browser" || b.voiceOut === "openai") update.voiceOut = b.voiceOut;
+  if (typeof b.askImpulse === "boolean") update.askImpulse = b.askImpulse;
   await SettingsModel.updateOne({ key: "default" }, { $set: update }, { upsert: true });
   res.json(await getSettings());
 });

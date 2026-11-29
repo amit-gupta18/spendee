@@ -1,5 +1,5 @@
 import OpenAI, { toFile } from "openai";
-import { CATEGORIES, CATEGORY_TYPE, PAYMENT_MODES, type Category, type ParsedItem, type PaymentMode } from "../../../shared/index";
+import { CATEGORIES, CATEGORY_TYPE, FEE_KINDS, PAYMENT_MODES, type Category, type FeeKind, type ParsedItem, type PaymentMode } from "../../../shared/index";
 import { aiEnabled, config } from "../config";
 import { addDays } from "../parser/dates";
 import { isSuspicious, type ParseContext } from "../parser/index";
@@ -62,7 +62,7 @@ const ITEM_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["kind", "description", "amount", "paymentMode", "category", "daysAgo", "splitPeople", "paidByMe", "person", "direction", "planned"],
+        required: ["kind", "description", "amount", "paymentMode", "category", "daysAgo", "splitPeople", "paidByMe", "person", "direction", "planned", "feeKind", "feeApp"],
         properties: {
           kind: { type: "string", enum: ["expense", "loan"] },
           description: { type: "string", description: "Short title-case item name, e.g. 'Momos', 'Swiggy', 'Auto'" },
@@ -75,6 +75,8 @@ const ITEM_SCHEMA = {
           person: { type: ["string", "null"], description: "For loans: the other person" },
           direction: { type: ["string", "null"], enum: ["lent", "borrowed", null] },
           planned: { type: ["boolean", "null"], description: "true if user says it was planned/needed, false if impulse ('mann kiya'), else null" },
+          feeKind: { type: ["string", "null"], enum: [...FEE_KINDS, null], description: "Set when this item is an app fee (delivery/platform/handling/... fee), else null" },
+          feeApp: { type: ["string", "null"], description: "For fees: the app or place that charged it, e.g. 'Swiggy'" },
         },
       },
     },
@@ -91,6 +93,8 @@ function systemPrompt(today: string) {
     "For a shared bill ('dinner 900, teen log the, maine pay kiya'): amount is the TOTAL (900), splitPeople=3, paidByMe=true.",
     "Categories: Life Infrastructure (rent, mess, groceries, transport, bills, medicine), Performance & Growth (books, courses, gym, stationery),",
     "Future Me (SIP, savings, investments), Relationships & Generosity (gifts, family, donations), Lifestyle Enjoyment (eating out, snacks, chai, movies, shopping).",
+    "Fee X-ray: platform, delivery, handling, convenience, packaging, small-cart and surge fees are SEPARATE items with feeKind and feeApp set and description like 'Swiggy delivery fee'.",
+    "'Zepto 320 jisme 45 fees' → order 275 and a fee item 45. 'College fees' or 'mess fees' are NOT app fees (feeKind null).",
     "If the text is not about money at all, return an empty items array.",
   ].join("\n");
 }
@@ -107,6 +111,8 @@ interface AiItem {
   person: string | null;
   direction: "lent" | "borrowed" | null;
   planned: boolean | null;
+  feeKind: FeeKind | null;
+  feeApp: string | null;
 }
 
 export async function parseWithAI(text: string, ctx: ParseContext): Promise<ParsedItem[]> {
@@ -151,7 +157,8 @@ export async function parseWithAI(text: string, ctx: ParseContext): Promise<Pars
         confidence: amount === null ? 0.4 : 0.9,
       };
     }
-    const people = a.splitPeople && a.splitPeople >= 2 ? a.splitPeople : null;
+    const fee = a.feeKind && (FEE_KINDS as readonly string[]).includes(a.feeKind) ? { kind: a.feeKind, app: a.feeApp?.trim() || "Other" } : undefined;
+    const people = !fee && a.splitPeople && a.splitPeople >= 2 ? a.splitPeople : null;
     const split = people && amount !== null ? { total: amount, people, paidByMe: a.paidByMe ?? true } : undefined;
     const share = split ? Math.round(split.total / split.people) : amount;
     return {
@@ -162,6 +169,8 @@ export async function parseWithAI(text: string, ctx: ParseContext): Promise<Pars
       category,
       type: CATEGORY_TYPE[category],
       split,
+      fee,
+      planned: fee ? null : a.planned,
       suspicious: isSuspicious(split?.total ?? amount, ctx.avgAmount),
       confidence: amount === null ? 0.4 : 0.9,
     };
