@@ -16,6 +16,25 @@ const lastIndex = (re: RegExp, s: string) => {
   return idx;
 };
 
+/** Plain yes / no / neither, for confirming actions (undo, settle). */
+export function yesNo(text: string): "yes" | "no" | null {
+  const norm = normalize(text);
+  const yes = lastIndex(YES, norm);
+  const no = lastIndex(NO, norm);
+  if (no >= 0 && no > yes) return "no";
+  if (yes >= 0) return "yes";
+  return null;
+}
+
+/** Answer to "Plan tha ya mann kiya?" → true (planned), false (impulse), "skip", or null (not an answer). */
+export function plannedAnswer(text: string): boolean | "skip" | null {
+  const s = normalize(text);
+  if (/\b(mann|man kiya|dil|impulse|aise hi|random|craving|bas aise|achanak)\b/.test(s)) return false;
+  if (/\b(plan|planned|plan tha|zaroori|zaruri|zarurat|need|soch ke|socha tha|budget)\b/.test(s)) return true;
+  if (/\b(pata nahi|nahi pata|skip|chhodo|chodo|rehne do|dont know|not sure|baad mein)\b/.test(s)) return "skip";
+  return null;
+}
+
 interface Ctx {
   today: string;
   lang: ReplyLanguage;
@@ -73,10 +92,12 @@ export function parseCommand(text: string, items: ParsedItem[], ctx: Ctx): Comma
     }
   }
 
-  // Impulse vs planned
+  // Impulse vs planned. "haan, mann kiya" tags and saves in one go.
   const pl = findPlanned(norm);
+  let onlyPlanned = false;
   if (pl.planned !== null) {
-    for (const i of named.length ? named : next) i.planned = pl.planned;
+    for (const i of named.length ? named : next) if (!i.fee) i.planned = pl.planned;
+    onlyPlanned = !edited;
     edited = true;
   }
 
@@ -115,6 +136,9 @@ export function parseCommand(text: string, items: ParsedItem[], ctx: Ctx): Comma
     }
   }
 
+  if (edited && onlyPlanned && nums.length === 0 && yesNo(norm) === "yes") {
+    return { action: "save", items: next, reply: "" };
+  }
   if (edited) {
     for (const i of next) if (i.suspicious) i.suspicious = isSuspicious(i.split?.total ?? i.amount, ctx.avgAmount);
     return { action: "edit", items: next, reply: confirmReply(next, ctx.today, ctx.lang) };
