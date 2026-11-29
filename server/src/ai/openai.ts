@@ -1,0 +1,169 @@
+import OpenAI, { toFile } from "openai";
+import { CATEGORIES, CATEGORY_TYPE, PAYMENT_MODES, type Category, type ParsedItem, type PaymentMode } from "../../../shared/index";
+import { aiEnabled, config } from "../config";
+import { addDays } from "../parser/dates";
+import { isSuspicious, type ParseContext } from "../parser/index";
+
+// OpenAI is an upgrade, never a dependency: every caller falls back to the
+// browser + rule-based parser when the key is missing or the API fails.
+
+export class KeyNotSetError extends Error {
+  constructor() {
+    super("OPENAI_API_KEY is not set");
+  }
+}
+
+let client: OpenAI | null = null;
+let clientKey = "";
+function getClient(): OpenAI {
+  if (!aiEnabled()) throw new KeyNotSetError();
+  if (!client || clientKey !== config.openai.apiKey) {
+    clientKey = config.openai.apiKey;
+    client = new OpenAI({ apiKey: clientKey, timeout: 15_000, maxRetries: 1 });
+  }
+  return client;
+}
+
+const TRANSCRIBE_PROMPT =
+  "Indian student logging expenses in Hinglish (Hindi + English). Examples: 'Momos 200 UPI', " +
+  "'Chai 20, samosa 30, auto 80, sab cash', 'Kal Swiggy pe 249 diye', 'Dinner 900, teen log the, maine pay kiya', " +
+  "'Rahul ko 500 udhaar diye', 'haan', 'nahi', '300 tha', 'cash mein tha'. Write Hindi words in Roman script and amounts as digits.";
+
+export async function transcribe(audio: Buffer, mimetype: string, lang: string): Promise<string> {
+  const ext = mimetype.includes("mp4") ? "mp4" : mimetype.includes("ogg") ? "ogg" : mimetype.includes("wav") ? "wav" : "webm";
+  const file = await toFile(audio, `speech.${ext}`, { type: mimetype || "audio/webm" });
+  const res = await getClient().audio.transcriptions.create({
+    file,
+    model: config.openai.transcribeModel,
+    prompt: TRANSCRIBE_PROMPT,
+    ...(lang.startsWith("hi") ? {} : { language: "en" }),
+  });
+  return (res.text ?? "").trim();
+}
+
+export async function speak(text: string): Promise<Buffer> {
+  const res = await getClient().audio.speech.create({
+    model: config.openai.ttsModel,
+    voice: config.openai.ttsVoice as "alloy",
+    input: text,
+    instructions: "Speak in a warm, friendly Indian English accent. Hindi words are written in Roman script; pronounce them naturally.",
+    response_format: "mp3",
+  });
+  return Buffer.from(await res.arrayBuffer());
+}
+
+const ITEM_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["items"],
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["kind", "description", "amount", "paymentMode", "category", "daysAgo", "splitPeople", "paidByMe", "person", "direction", "planned"],
+        properties: {
+          kind: { type: "string", enum: ["expense", "loan"] },
+          description: { type: "string", description: "Short title-case item name, e.g. 'Momos', 'Swiggy', 'Auto'" },
+          amount: { type: ["number", "null"], description: "Total amount spoken in rupees. null if not said." },
+          paymentMode: { type: ["string", "null"], enum: [...PAYMENT_MODES, null] },
+          category: { type: "string", enum: [...CATEGORIES] },
+          daysAgo: { type: "integer", description: "0 today, 1 for kal/yesterday, 2 for parso, etc." },
+          splitPeople: { type: ["integer", "null"], description: "Number of people sharing the bill, including the user" },
+          paidByMe: { type: ["boolean", "null"] },
+          person: { type: ["string", "null"], description: "For loans: the other person" },
+          direction: { type: ["string", "null"], enum: ["lent", "borrowed", null] },
+          planned: { type: ["boolean", "null"], description: "true if user says it was planned/needed, false if impulse ('mann kiya'), else null" },
+        },
+      },
+    },
+  },
+} as const;
+
+function systemPrompt(today: string) {
+  return [
+    "You turn a spoken expense note from an Indian student into structured entries. The note may be English, Hindi or Hinglish, and may contain speech-recognition errors, fillers (umm, matlab) and self-corrections ('200, nahi nahi, 250' means 250).",
+    `Today is ${today} (weekday ${new Date(today + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}).`,
+    "Hindi numbers: do sau=200, dhai sau=250, dedh sau=150, sade teen sau=350, pachas=50, 1.5k=1500.",
+    "One entry per item bought. 'sab cash' applies cash to all items. Never invent amounts or payment modes: use null when not spoken.",
+    "'X ko 500 udhaar diye' = loan lent to X (kind loan, not an expense). 'X se udhaar liye' = borrowed.",
+    "For a shared bill ('dinner 900, teen log the, maine pay kiya'): amount is the TOTAL (900), splitPeople=3, paidByMe=true.",
+    "Categories: Life Infrastructure (rent, mess, groceries, transport, bills, medicine), Performance & Growth (books, courses, gym, stationery),",
+    "Future Me (SIP, savings, investments), Relationships & Generosity (gifts, family, donations), Lifestyle Enjoyment (eating out, snacks, chai, movies, shopping).",
+    "If the text is not about money at all, return an empty items array.",
+  ].join("\n");
+}
+
+interface AiItem {
+  kind: "expense" | "loan";
+  description: string;
+  amount: number | null;
+  paymentMode: PaymentMode | null;
+  category: Category;
+  daysAgo: number;
+  splitPeople: number | null;
+  paidByMe: boolean | null;
+  person: string | null;
+  direction: "lent" | "borrowed" | null;
+  planned: boolean | null;
+}
+
+export async function parseWithAI(text: string, ctx: ParseContext): Promise<ParsedItem[]> {
+  const res = await getClient().chat.completions.create({
+    model: config.openai.parseModel,
+    temperature: 0,
+    messages: [
+      { role: "system", content: systemPrompt(ctx.today) },
+      { role: "user", content: text },
+    ],
+    response_format: { type: "json_schema", json_schema: { name: "expense_entries", strict: true, schema: ITEM_SCHEMA as unknown as Record<string, unknown> } },
+  });
+  const content = res.choices[0]?.message?.content;
+  if (!content) throw new Error("empty AI response");
+  const parsed = JSON.parse(content) as { items: AiItem[] };
+  if (!Array.isArray(parsed.items)) throw new Error("bad AI response");
+
+  return parsed.items.map((a): ParsedItem => {
+    const category = (CATEGORIES as readonly string[]).includes(a.category) ? a.category : "Lifestyle Enjoyment";
+    const mode = a.paymentMode && (PAYMENT_MODES as readonly string[]).includes(a.paymentMode) ? a.paymentMode : null;
+    const date = addDays(ctx.today, -Math.max(0, Math.min(365, a.daysAgo || 0)));
+    const base = {
+      paymentMode: mode ?? ctx.lastMode ?? "UPI",
+      paymentModeGuessed: !mode,
+      date,
+      planned: a.planned,
+    };
+    const amount = typeof a.amount === "number" && a.amount > 0 ? Math.round(a.amount) : null;
+    if (a.kind === "loan") {
+      const person = a.person?.trim() || "Someone";
+      const direction = a.direction ?? "lent";
+      return {
+        ...base,
+        kind: "loan",
+        description: direction === "lent" ? `Udhaar diya: ${person}` : `Udhaar liya: ${person}`,
+        amount,
+        category: "Relationships & Generosity",
+        type: "Want",
+        person,
+        direction,
+        planned: null,
+        confidence: amount === null ? 0.4 : 0.9,
+      };
+    }
+    const people = a.splitPeople && a.splitPeople >= 2 ? a.splitPeople : null;
+    const split = people && amount !== null ? { total: amount, people, paidByMe: a.paidByMe ?? true } : undefined;
+    const share = split ? Math.round(split.total / split.people) : amount;
+    return {
+      ...base,
+      kind: "expense",
+      description: a.description?.trim() || "Kharcha",
+      amount: share,
+      category,
+      type: CATEGORY_TYPE[category],
+      split,
+      suspicious: isSuspicious(split?.total ?? amount, ctx.avgAmount),
+      confidence: amount === null ? 0.4 : 0.9,
+    };
+  });
+}
