@@ -1,5 +1,5 @@
 import mongoose, { Schema } from "mongoose";
-import { CATEGORIES, PAYMENT_MODES } from "../../../shared/index";
+import { CATEGORIES, FEE_KINDS, PAYMENT_MODES } from "../../../shared/index";
 
 // Documents fit this domain: an entry may be a plain expense, a split, or a loan,
 // and the parser already emits JSON in that shape.
@@ -8,6 +8,8 @@ const SplitSchema = new Schema(
   { total: { type: Number, required: true }, people: { type: Number, required: true }, paidByMe: { type: Boolean, default: true } },
   { _id: false },
 );
+
+const FeeSchema = new Schema({ kind: { type: String, enum: FEE_KINDS, required: true }, app: { type: String, required: true } }, { _id: false });
 
 const ExpenseSchema = new Schema(
   {
@@ -19,6 +21,8 @@ const ExpenseSchema = new Schema(
     type: { type: String, enum: ["Need", "Want", "Saving"], required: true },
     split: { type: SplitSchema, required: false },
     planned: { type: Boolean, default: null },
+    fee: { type: FeeSchema, required: false },
+    batchId: { type: String, index: true }, // everything saved by one confirmation, for voice undo
     rawTranscript: { type: String, default: "" },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
@@ -32,6 +36,7 @@ const LoanSchema = new Schema(
     date: { type: String, required: true },
     settled: { type: Boolean, default: false },
     note: { type: String, default: "" },
+    batchId: { type: String, index: true },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
@@ -43,6 +48,7 @@ const SettingsSchema = new Schema(
     replyLanguage: { type: String, enum: ["hinglish", "english"], default: "hinglish" },
     speechLang: { type: String, enum: ["en-IN", "hi-IN"], default: "en-IN" },
     voiceOut: { type: String, enum: ["browser", "openai"], default: "browser" },
+    askImpulse: { type: Boolean, default: true },
   },
   { versionKey: false },
 );
@@ -58,5 +64,6 @@ export async function getSettings() {
     replyLanguage: s!.replyLanguage as "hinglish" | "english",
     speechLang: s!.speechLang as "en-IN" | "hi-IN",
     voiceOut: s!.voiceOut as "browser" | "openai",
+    askImpulse: s!.askImpulse !== false,
   };
 }
