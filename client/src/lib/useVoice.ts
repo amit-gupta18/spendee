@@ -1,0 +1,302 @@
+"use client";
+
+import type { Expense, Health, ParsedItem, Settings, Summary } from "@shared/index";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError } from "./api";
+import { beep, hasRecorder, hasWebSpeech, listenRecorder, listenWebSpeech, speakAudio, speakBrowser, stopSpeaking, type Listener } from "./speech";
+
+export type Phase = "idle" | "listening" | "thinking" | "speaking";
+
+export interface Pending {
+  items: ParsedItem[];
+  transcript: string;
+  source: "ai" | "rules";
+}
+
+export interface QueryAnswer {
+  reply: string;
+  total: number;
+  matches: Expense[];
+}
+
+export interface Notice {
+  kind: "error" | "info" | "warn";
+  text: string;
+}
+
+const MSG = {
+  noVoice: {
+    hinglish: "Is browser mein voice nahi chalti. Voice ke liye Chrome use kariye, tab tak type kariye.",
+    english: "Voice isn't supported in this browser. Please use Chrome for voice, or type below.",
+  },
+  micDenied: {
+    hinglish: "Mic ki permission nahi mili. Address bar mein mic allow kariye, ya type kariye.",
+    english: "Microphone permission was denied. Allow the mic in the address bar, or type below.",
+  },
+  network: {
+    hinglish: "Voice service se connect nahi hua. Internet check kariye ya type kariye.",
+    english: "Couldn't reach the speech service. Check your connection or type below.",
+  },
+  tapToAnswer: {
+    hinglish: "Mic dabakar 'haan' ya 'nahi' boliye, ya button dabaiye.",
+    english: "Tap the mic and say 'yes' or 'no', or use the buttons.",
+  },
+  cancelled: { hinglish: "Theek hai, cancel kar diya.", english: "Okay, cancelled." },
+};
+
+interface Options {
+  health: Health | null;
+  settings: Settings | null;
+  onSaved: (summary?: Summary) => void;
+}
+
+export function useVoiceAssistant({ health, settings, onSaved }: Options) {
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [interim, setInterim] = useState("");
+  const [heard, setHeard] = useState("");
+  const [level, setLevel] = useState(0);
+  const [reply, setReply] = useState("");
+  const [pending, setPendingState] = useState<Pending | null>(null);
+  const [answer, setAnswer] = useState<QueryAnswer | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [wantText, setWantText] = useState(false);
+
+  const pendingRef = useRef<Pending | null>(null);
+  const listenerRef = useRef<Listener | null>(null);
+  const confusedRef = useRef(0);
+  const settingsRef = useRef(settings);
+  const healthRef = useRef(health);
+  settingsRef.current = settings;
+  healthRef.current = health;
+
+  const lang = settings?.replyLanguage ?? "hinglish";
+  const aiOn = health?.ai === "on";
+  const voiceAvailable = hasWebSpeech() || (aiOn && hasRecorder());
+
+  const setPending = (p: Pending | null) => {
+    pendingRef.current = p;
+    setPendingState(p);
+  };
+
+  const say = useCallback(async (text: string) => {
+    if (!text) return;
+    setReply(text);
+    setPhase("speaking");
+    const s = settingsRef.current;
+    const speechLang = s?.speechLang === "hi-IN" ? "hi-IN" : "en-IN";
+    try {
+      if (s?.voiceOut === "openai" && healthRef.current?.ai === "on") {
+        await speakAudio(await api.tts(text));
+      } else {
+        await speakBrowser(text, speechLang);
+      }
+    } catch {
+      await speakBrowser(text, speechLang);
+    }
+    setPhase("idle");
+  }, []);
+
+  // listen and handleText call each other (hands-free loop), so keep them in refs.
+  const listenRef = useRef<() => Promise<void>>(async () => {});
+  const handleTextRef = useRef<(text: string) => Promise<void>>(async () => {});
+
+  const handleText = useCallback(
+    async (raw: string) => {
+      const text = raw.trim();
+      setHeard(text);
+      setInterim("");
+      setNotice(null);
+      setPhase("thinking");
+      const l = settingsRef.current?.replyLanguage ?? "hinglish";
+      try {
+        const current = pendingRef.current;
+        if (current) {
+          // A card is open: this is yes / no / a correction.
+          const r = await api.command(text, current.items, current.transcript);
+          if (r.action === "save") {
+            setPending(null);
+            confusedRef.current = 0;
+            onSaved(r.summary);
+            await say(r.reply);
+          } else if (r.action === "cancel") {
+            setPending(null);
+            confusedRef.current = 0;
+            await say(r.reply);
+          } else if (r.action === "edit") {
+            setPending({ ...current, items: r.items });
+            confusedRef.current = 0;
+            await say(r.reply);
+            void listenRef.current();
+          } else {
+            confusedRef.current++;
+            await say(r.reply);
+            if (confusedRef.current < 2) void listenRef.current();
+          }
+          return;
+        }
+
+        setAnswer(null);
+        const r = await api.parse(text);
+        if (r.type === "entries") {
+          setPending({ items: r.items, transcript: r.transcript, source: r.source });
+          confusedRef.current = 0;
+          await say(r.reply);
+          void listenRef.current(); // hands-free: wait for "haan" / "nahi" / "300 tha"
+        } else if (r.type === "query") {
+          setAnswer({ reply: r.reply, total: r.total, matches: r.matches });
+          await say(r.reply);
+        } else {
+          setWantText(true);
+          await say(r.reply);
+        }
+      } catch (e) {
+        setPhase("idle");
+        const msg =
+          e instanceof ApiError && e.code === "db_down"
+            ? l === "hinglish" ? "Database abhi start ho raha hai, thodi der mein try kariye." : "The database is still starting. Try again in a moment."
+            : e instanceof ApiError
+              ? e.message
+              : String(e);
+        setNotice({ kind: "error", text: msg });
+      }
+    },
+    [onSaved, say],
+  );
+
+  const listen = useCallback(async () => {
+    const l = settingsRef.current?.replyLanguage ?? "hinglish";
+    const ai = healthRef.current?.ai === "on";
+    if (!(hasWebSpeech() || (ai && hasRecorder()))) {
+      setNotice({ kind: "warn", text: MSG.noVoice[l] });
+      setWantText(true);
+      return;
+    }
+    stopSpeaking();
+    listenerRef.current?.abort();
+    setNotice(null);
+    setInterim("");
+    setPhase("listening");
+    beep("start");
+
+    const speechLang = settingsRef.current?.speechLang ?? "en-IN";
+    const opts = { lang: speechLang, onInterim: setInterim, onLevel: setLevel };
+    const listener =
+      ai && hasRecorder()
+        ? listenRecorder({ ...opts, transcribe: async (blob) => (await api.transcribe(blob, speechLang)).text })
+        : listenWebSpeech(opts);
+    listenerRef.current = listener;
+    const res = await listener.result;
+    if (listenerRef.current !== listener) return; // superseded
+    listenerRef.current = null;
+    setLevel(0);
+
+    if (res.error === "aborted") {
+      setPhase("idle");
+      return;
+    }
+    if (res.error === "not-allowed" || res.error === "audio-capture") {
+      setPhase("idle");
+      setNotice({ kind: "error", text: MSG.micDenied[l] });
+      setWantText(true);
+      beep("error");
+      return;
+    }
+    if (res.error === "unsupported") {
+      setPhase("idle");
+      setNotice({ kind: "warn", text: MSG.noVoice[l] });
+      setWantText(true);
+      return;
+    }
+    if (!res.text) {
+      if (res.error === "network") setNotice({ kind: "error", text: MSG.network[l] });
+      if (pendingRef.current) {
+        // Don't loop forever waiting for a confirmation nobody is giving.
+        setPhase("idle");
+        setReply(MSG.tapToAnswer[l]);
+        return;
+      }
+      setWantText(true);
+      beep("error");
+      await say(l === "hinglish" ? "Thoda shor hai, phir se boliye ya type kariye." : "It's a bit noisy. Please say it again or type it.");
+      return;
+    }
+    beep("stop");
+    await handleTextRef.current(res.text);
+  }, [say]);
+
+  listenRef.current = listen;
+  handleTextRef.current = handleText;
+
+  const stopListening = useCallback(() => listenerRef.current?.stop(), []);
+
+  const save = useCallback(async () => {
+    const p = pendingRef.current;
+    if (!p) return;
+    listenerRef.current?.abort();
+    setPhase("thinking");
+    try {
+      const r = await api.saveEntries(p.items, p.transcript);
+      setPending(null);
+      onSaved(r.summary);
+      await say(r.reply);
+    } catch (e) {
+      setPhase("idle");
+      setNotice({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+    }
+  }, [onSaved, say]);
+
+  const cancel = useCallback(async () => {
+    listenerRef.current?.abort();
+    setPending(null);
+    await say(MSG.cancelled[settingsRef.current?.replyLanguage ?? "hinglish"]);
+  }, [say]);
+
+  const updateItem = useCallback((index: number, patch: Partial<ParsedItem>) => {
+    const p = pendingRef.current;
+    if (!p) return;
+    const items = p.items.map((it, i) => {
+      if (i !== index) return it;
+      const next = { ...it, ...patch };
+      if (patch.amount !== undefined && it.split && patch.amount !== null) {
+        // touch edit on a split changes the total
+        next.split = { ...it.split, total: patch.amount * it.split.people };
+      }
+      if (patch.paymentMode) next.paymentModeGuessed = false;
+      return next;
+    });
+    setPending({ ...p, items });
+  }, []);
+
+  const removeItem = useCallback((index: number) => {
+    const p = pendingRef.current;
+    if (!p) return;
+    const items = p.items.filter((_, i) => i !== index);
+    setPending(items.length ? { ...p, items } : null);
+  }, []);
+
+  useEffect(() => () => listenerRef.current?.abort(), []);
+
+  return {
+    phase,
+    interim,
+    heard,
+    level,
+    reply,
+    pending,
+    answer,
+    notice,
+    wantText,
+    voiceAvailable,
+    aiOn,
+    lang,
+    listen,
+    stopListening,
+    submitText: handleText,
+    save,
+    cancel,
+    updateItem,
+    removeItem,
+    dismissAnswer: () => setAnswer(null),
+    dismissNotice: () => setNotice(null),
+  };
+}
