@@ -9,7 +9,7 @@ import { MicButton } from "@/components/MicButton";
 import { SpendBar } from "@/components/SpendBar";
 import { StatusBadges } from "@/components/StatusBadges";
 import { api } from "@/lib/api";
-import { APP_NAME, APP_TAGLINE, EXAMPLE_PHRASES } from "@/lib/config";
+import { APP_TAGLINE, EXAMPLE_PHRASES } from "@/lib/config";
 import { useHealth, useSettings, useSummary } from "@/lib/data";
 import { inr, shortDay } from "@/lib/format";
 import { useVoiceAssistant } from "@/lib/useVoice";
@@ -67,10 +67,7 @@ export default function Home() {
   return (
     <div className="home">
       <div className="home-head">
-        <div>
-          <h1 className="title">{APP_NAME}</h1>
-          <p className="muted">{APP_TAGLINE}</p>
-        </div>
+        <h1 className="title tagline">{APP_TAGLINE}</h1>
         <StatusBadges health={health} offline={offline} />
       </div>
 
