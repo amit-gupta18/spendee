@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<title>Munshi: pitch deck</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Noto Sans", "Segoe UI", Roboto, Arial, sans-serif; color: #1f1a14; }
+  .slide { width: 1280px; height: 720px; padding: 64px 80px; page-break-after: always; break-after: page; background: #fbf7f0; position: relative; overflow: hidden; }
+  .slide:last-child { page-break-after: auto; }
+  .tag { color: #e2611b; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 18px; margin: 0 0 14px; }
+  h1 { font-size: 60px; margin: 0 0 18px; letter-spacing: -0.02em; line-height: 1.08; }
+  h2 { font-size: 42px; margin: 0 0 26px; letter-spacing: -0.01em; line-height: 1.15; }
+  p, li { font-size: 24px; line-height: 1.45; }
+  ul { margin: 0; padding-left: 28px; }
+  li { margin-bottom: 10px; }
+  .lead { font-size: 30px; color: #4a4036; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+  .box { background: #fff; border: 1px solid #e7ded0; border-radius: 18px; padding: 22px 26px; }
+  .box h3 { margin: 0 0 8px; font-size: 24px; }
+  .box p, .box li { font-size: 20px; margin: 0 0 6px; }
+  .big { font-size: 64px; font-weight: 800; color: #e2611b; line-height: 1; }
+  .quote { font-size: 34px; font-weight: 700; background: #fde7d8; border-radius: 18px; padding: 22px 28px; display: inline-block; }
+  .foot { position: absolute; bottom: 28px; left: 80px; right: 80px; font-size: 15px; color: #776d60; display: flex; justify-content: space-between; }
+  table { border-collapse: collapse; width: 100%; font-size: 19px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #e7ded0; vertical-align: top; }
+  th { color: #776d60; font-weight: 700; }
+  .dense p, .dense li { font-size: 21px; margin-bottom: 6px; }
+  .dense h2 { margin-bottom: 18px; }
+  .title-slide { background: #e2611b; color: #fff; display: flex; flex-direction: column; justify-content: center; }
+  .title-slide h1 { font-size: 96px; }
+  .title-slide .lead { color: #ffe9db; }
+</style>
+</head>
+<body>
+
+<section class="slide title-slide">
+  <p class="tag" style="color:#ffe9db">Build Out Loud · Round 2 · Everyday access for all</p>
+  <h1>Munshi</h1>
+  <p class="lead" style="font-size:40px">Bolo, aur hisaab ho gaya.<br>Say it, and it's tracked.</p>
+  <p class="lead">A voice-first expense tracker in Hinglish for Indian students and young earners.<br>Say "Momos 200 UPI" and it logs, confirms by voice, and updates your week.</p>
+</section>
+
+<section class="slide">
+  <p class="tag">The problem</p>
+  <h2>Small payments add up, and nobody writes them down</h2>
+  <div class="cols">
+    <ul>
+      <li>A student pays for dozens of small things a week: chai, auto, momos, recharge, a Swiggy order. Some by UPI, some in cash.</li>
+      <li>Expense apps get abandoned within days because logging means opening a form and filling five fields for a ₹20 chai.</li>
+      <li>By month-end: "paise khatam", and no idea where they went.</li>
+    </ul>
+    <ul>
+      <li>Bank-SMS trackers see the amount but not the meaning, and they miss cash, splits and money lent to friends.</li>
+      <li>Apps hide fees in the total. LocalCircles (2026) found 95% of 300+ listed Indian digital platforms use at least one dark pattern, with drip pricing among the most common.</li>
+      <li>Grant Thornton Bharat found most quick-commerce orders are impulse buys or top-ups, the spend people least notice.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Sources: LocalCircles dark-patterns audit (2026); Grant Thornton Bharat quick-commerce survey</span><span>2</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">The solution</p>
+  <h2>Speak once. Munshi logs it, confirms it, and tells you where you stand.</h2>
+  <p class="quote">"Chai 20, samosa 30, auto 80, sab cash"</p>
+  <div class="cols" style="margin-top:28px">
+    <ul>
+      <li>Three entries, all cash, read back: "3 entries… Save karun?"</li>
+      <li>"Haan" saves. "300 tha" fixes only the amount. "Cash mein tha" fixes only the mode. Nothing is saved without confirmation.</li>
+    </ul>
+    <ul>
+      <li>Spoken summary: "Saved. Is hafte ₹1,840 out of ₹2,500 kharch hua." Warns above 80% of the weekly limit.</li>
+      <li>Fully hands-free: it listens for the answer by itself, then goes quiet.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Munshi</span><span>3</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Why voice</p>
+  <h2>2 seconds instead of 20, and voice knows the meaning</h2>
+  <div class="cols">
+    <div class="box"><h3>SMS knows the amount</h3><p>"₹900 debited at XYZ Restaurant." It can't tell that three friends shared it, that you paid, or that ₹600 is owed back to you.</p></div>
+    <div class="box"><h3>Voice knows the meaning</h3><p>"Dinner 900, teen log the, maine pay kiya" → your share ₹300 as an expense, ₹600 tracked as owed to you.</p></div>
+    <div class="box"><h3>Cash and loans exist</h3><p>"Rahul ko 500 udhaar diye" is a loan, not an expense. "Rahul ne 200 wapas kar diye" settles part of it.</p></div>
+    <div class="box"><h3>How people actually talk</h3><p>Hinglish, Hindi numbers (do sau, dhai sau, dedh hazaar), "kal", fillers and self-corrections ("200, nahi nahi, 250").</p></div>
+  </div>
+  <div class="foot"><span>Munshi</span><span>4</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Who it's for, and how many</p>
+  <h2>College students on allowances, and young earners</h2>
+  <div class="cols">
+    <div>
+      <p class="big">4.5 crore</p>
+      <p>students enrolled in Indian higher education (AISHE 2023-24), most on a fixed monthly allowance and paying by UPI and cash.</p>
+      <p>Next: young earners in their first jobs, who are the same users two years later.</p>
+    </div>
+    <ul>
+      <li><b>First target:</b> smartphone users in cities and college towns, living in hostels and PGs, away from home for the first time.</li>
+      <li><b>Bharat gap:</b> works in English, Hindi and Hinglish, with Hindi replies. Typing in English is the barrier; speaking is not.</li>
+      <li><b>Why they stay:</b> logging costs 2 seconds, so the habit survives past week one.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Source: All India Survey on Higher Education 2023-24, Ministry of Education</span><span>5</span></div>
+</section>
+
+<section class="slide dense">
+  <p class="tag">How it works</p>
+  <h2>The voice loop</h2>
+  <ul>
+    <li><b>1. Tap the mic.</b> Beep, live transcript, stops after about 1.5 seconds of silence.</li>
+    <li><b>2. Parse.</b> Items, amounts, payment mode, date, category (Need / Want / Future Me), splits, loans and app fees.</li>
+    <li><b>3. Confirm by voice.</b> A card on screen plus a spoken read-back: "Momos, 200 rupaye, UPI. Save karun?"</li>
+    <li><b>4. Correct by voice.</b> "300 tha", "cash mein tha", "kal tha", "samosa 40 tha", "4 log the" change only that field.</li>
+    <li><b>5. Save and summarise.</b> Weekly spend vs limit, said out loud.</li>
+    <li><b>6. Reflect.</b> "Plan tha ya mann kiya?" tags impulse spends. Ask "Is hafte khane pe kitna gaya?" and get a spoken answer.</li>
+  </ul>
+  <p>Handles real conditions: noise ("Thoda shor hai, phir se boliye"), a missing amount ("Momos kitne ka tha?"), suspicious amounts ("₹45,000 sahi hai ya ₹4,500?"), gibberish, mic denied, and non-Chrome browsers (falls back to text).</p>
+  <div class="foot"><span>Munshi</span><span>6</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">What makes it different</p>
+  <h2>Fee X-ray, impulse check, and it never sells you a loan</h2>
+  <div class="cols">
+    <div class="box"><h3>Fee X-ray</h3><p>"Swiggy 249, delivery fee 30, platform fee 10" logs the fees separately. "Fees ₹40, order ka 16% extra." The dashboard shows "₹257 sirf app fees mein gaye" by app and fee type.</p></div>
+    <div class="box"><h3>Impulse vs planned</h3><p>One quick question after a "Want": "Plan tha ya mann kiya?" The dashboard shows what share of spending was impulse.</p></div>
+    <div class="box"><h3>Need / Want / Future Me</h3><p>Every entry is sorted into Life Infrastructure, Performance &amp; Growth, Future Me, Relationships &amp; Generosity, or Lifestyle Enjoyment.</p></div>
+    <div class="box"><h3>On the user's side</h3><p>Competitors (Axio, Moneyview) make money by pushing loans and BNPL. Munshi helps you spend less, so it never sells you credit.</p></div>
+  </div>
+  <div class="foot"><span>Munshi</span><span>7</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Competition</p>
+  <h2>Voice alone is not the moat. Hinglish voice plus what SMS can't see is.</h2>
+  <table>
+    <tr><th>Product</th><th>How entries get in</th><th>Gap</th></tr>
+    <tr><td>Axio</td><td>Bank SMS; English voice on iOS</td><td>Pushes loans / BNPL; no Hinglish; misses cash and splits</td></tr>
+    <tr><td>Moneyview</td><td>SMS</td><td>A lending business first</td></tr>
+    <tr><td>ET Money</td><td>Investments-first</td><td>Not built for ₹20 daily spends</td></tr>
+    <tr><td>Money Manager</td><td>Manual forms</td><td>Too slow, so it gets abandoned</td></tr>
+    <tr><td>PaisaSync, mMoney</td><td>SMS parsing</td><td>No cash, splits, loans or meaning</td></tr>
+    <tr><td><b>Munshi</b></td><td><b>Hinglish voice, hands-free confirmation</b></td><td><b>Cash, splits, loans, app fees, impulse; works keyless</b></td></tr>
+  </table>
+  <div class="foot"><span>Munshi</span><span>8</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Dependencies, cost and risk</p>
+  <h2>The core works at zero cost; AI is an upgrade, not a crutch</h2>
+  <table>
+    <tr><th>Dependency</th><th>Cost</th><th>Risk</th><th>Fallback</th></tr>
+    <tr><td>Browser Web Speech API (speech-to-text)</td><td>Free, no key</td><td>Chrome-only; relies on Google's servers</td><td>OpenAI transcription; later a self-hosted Whisper or an Indian speech provider</td></tr>
+    <tr><td>Built-in Hinglish rule parser</td><td>Free, runs on our server</td><td>Unusual phrasing</td><td>Voice confirmation catches errors; OpenAI parsing when enabled</td></tr>
+    <tr><td>OpenAI (parsing, transcription, voice)</td><td>Small per-entry cost with small models</td><td>Price change or outage</td><td>Automatic fallback to browser speech plus the rule parser: the full flow keeps working</td></tr>
+    <tr><td>Browser speechSynthesis (replies)</td><td>Free</td><td>Hindi voice quality varies by device</td><td>OpenAI voice already supported; other cloud TTS later</td></tr>
+    <tr><td>MongoDB</td><td>Self-hosted or managed</td><td>None significant</td><td>Open source, no lock-in</td></tr>
+  </table>
+  <div class="foot"><span>Runs with one command, docker compose up, with no keys</span><span>9</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Traction and proof</p>
+  <h2>Built for daily use, and tested like a voice product</h2>
+  <ul>
+    <li>Built by Amit for his own daily spending, and shared with friends who had given up on other trackers.</li>
+    <li>Working product today: voice logging, voice correction, splits, loans, voice settle and undo, fee X-ray, impulse check, voice questions, Hinglish and English replies.</li>
+    <li>90 automated parser tests (Hindi numbers, dates, fees, commands) and 19 end-to-end voice scenarios that run the real hands-free loop.</li>
+    <li>Runs fully offline without any API key; the same Docker setup runs locally and in production.</li>
+  </ul>
+  <div class="foot"><span>Munshi</span><span>10</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Launch plan</p>
+  <h2>8-week campus pilot</h2>
+  <div class="cols">
+    <ul>
+      <li><b>Who:</b> about 500 students across 5 colleges.</li>
+      <li><b>How:</b> campus ambassadors, hostel WhatsApp groups, and Instagram reels of the "Momos 200 UPI" moment and the fee X-ray reveal.</li>
+      <li><b>Hook:</b> "See how much you paid in app fees this month."</li>
+    </ul>
+    <ul>
+      <li><b>Targets:</b> 40% still logging after 30 days; 10+ entries per active user per week.</li>
+      <li><b>Learn:</b> which phrases fail, so the parser improves from real speech.</li>
+      <li><b>Then:</b> young earners via the same students as they start jobs.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Munshi</span><span>11</span></div>
+</section>
+
+<section class="slide">
+  <p class="tag">Roadmap</p>
+  <h2>What comes next</h2>
+  <ul>
+    <li>Notice a UPI payment and ask: "₹200 kahan gaya?". One word answers it.</li>
+    <li>Regional languages beyond Hindi and English.</li>
+    <li>Read fees straight from order receipts.</li>
+    <li>Coin system and streaks for consistent logging, plus short finance notes in Hinglish.</li>
+    <li>Yearly heatmap, CSV export, accounts and sync across devices.</li>
+  </ul>
+  <p class="quote" style="margin-top:24px">Munshi: bolo, aur hisaab ho gaya.</p>
+  <div class="foot"><span>github.com/amit-gupta18/spendee</span><span>12</span></div>
+</section>
+
+</body>
+</html>
