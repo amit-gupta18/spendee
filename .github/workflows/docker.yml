@@ -37,6 +37,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         app: [client, server]
     steps:
