@@ -1,0 +1,11 @@
+{
+  "name": "spendee-e2e",
+  "private": true,
+  "description": "End-to-end voice tests with a scripted fake microphone",
+  "scripts": {
+    "test": "node voice-flow.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

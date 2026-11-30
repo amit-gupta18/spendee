@@ -1,0 +1,57 @@
+# One command: `docker compose up`  →  app on http://localhost:3000
+# No .env file and no API keys are needed. See .env.example for optional settings.
+# Prebuilt images (built by GitHub Actions): `docker compose pull && docker compose up -d`.
+# MUNSHI_TAG picks a branch build, e.g. MUNSHI_TAG=munshi-ui-revamp (default: latest from main).
+name: spendee
+
+services:
+  client:
+    image: ghcr.io/amit-gupta18/munshi-client:${MUNSHI_TAG:-latest}
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+  server:
+    image: ghcr.io/amit-gupta18/munshi-server:${MUNSHI_TAG:-latest}
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/expense}
+      - CLIENT_ORIGIN=${CLIENT_ORIGIN:-http://localhost:3000}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_PARSE_MODEL=${OPENAI_PARSE_MODEL:-}
+      - OPENAI_TRANSCRIBE_MODEL=${OPENAI_TRANSCRIBE_MODEL:-}
+      - OPENAI_TTS_MODEL=${OPENAI_TTS_MODEL:-}
+      - OPENAI_TTS_VOICE=${OPENAI_TTS_VOICE:-}
+      - OPENAI_MAX_CALLS_PER_MIN=${OPENAI_MAX_CALLS_PER_MIN:-}
+      - OPENAI_PARSE_MODE=${OPENAI_PARSE_MODE:-}
+      - APP_TIMEZONE=${APP_TIMEZONE:-Asia/Kolkata}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
