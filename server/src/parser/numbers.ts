@@ -40,6 +40,13 @@ export const PEOPLE_WORDS = new Set([
   "log", "logon", "loge", "logo", "people", "persons", "person", "friends", "dost", "jan", "jane", "bande", "members", "ppl", "jaan",
 ]);
 
+/** Words that make the number before them a quantity, not a price: "2 kg", "500 ml", "2 plate". */
+export const QUANTITY_UNITS = new Set([
+  "kg", "kgs", "kilo", "kilos", "g", "gm", "gms", "gram", "grams", "gramme", "grammes",
+  "ml", "litre", "litres", "liter", "liters", "l", "ltr", "ltrs",
+  "packet", "packets", "pkt", "piece", "pieces", "pcs", "pc", "dozen", "darjan", "plate", "plates",
+]);
+
 const isDigitToken = (t: string) => /^\d+(\.\d+)?$/.test(t);
 
 function tokenValue(t: string): number | null {
@@ -62,7 +69,7 @@ export function wordsToDigits(text: string): string {
     const next = tokens[i + 1];
     const startsRun =
       (t in UNITS || t in FRACTIONS || t in MODIFIERS || isDigitToken(t)) &&
-      !(AMBIGUOUS.has(t) && !(next && (next in MULTIPLIERS || PEOPLE_WORDS.has(next)))) &&
+      !(AMBIGUOUS.has(t) && !(next && (next in MULTIPLIERS || PEOPLE_WORDS.has(next) || QUANTITY_UNITS.has(next)))) &&
       !(t in MODIFIERS && !(next && (next in UNITS || isDigitToken(next)))) &&
       !((t === "saath" || t === "sath") && ["ke", "ki", "kay"].includes(tokens[i - 1] ?? ""));
 
@@ -133,6 +140,8 @@ export function normalizeDigitForms(text: string): string {
       // Indian grouping 1,50,000 or western 1,500 – only when there is no space after the comma.
       return /^(,\d{2})*,\d{3}$/.test(rest) || /^(,\d{3})+$/.test(rest) ? a + rest.replace(/,/g, "") : m;
     })
+    // "jacket 1, 200": a pause inside a thousands group. Not before "ka" ("chai 20, 200 ka momos").
+    .replace(/\b(\d{1,2}),\s(\d{3})\b(?![.,]?\d)(?!\s+(?:ka|ke|ki|wala|wali|wale)\b)/g, "$1$2")
     .replace(/(\d+(?:\.\d+)?)\s?k\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)))
     .replace(/(\d+(?:\.\d+)?)\s?(lakh|lac|lakhs)\b/g, (_, n: string) => String(Math.round(Number(n) * 100000)));
 }

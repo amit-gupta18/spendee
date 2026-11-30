@@ -269,7 +269,8 @@ export async function speakAudio(blob: Blob): Promise<void> {
   const audio = new Audio(url);
   currentAudio = audio;
   await new Promise<void>((resolve) => {
-    audio.onended = audio.onerror = () => resolve();
+    // onpause: stopSpeaking() pauses without firing "ended", which would leave say() hanging.
+    audio.onended = audio.onerror = audio.onpause = () => resolve();
     audio.play().catch(() => resolve());
   });
   URL.revokeObjectURL(url);

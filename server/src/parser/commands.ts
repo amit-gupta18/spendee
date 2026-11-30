@@ -1,7 +1,7 @@
 import type { CommandResult, ParsedItem, ReplyLanguage } from "../../../shared/index";
 import { categorize } from "./categories";
 import { findDate } from "./dates";
-import { isSuspicious } from "./index";
+import { isSuspicious, parseRules } from "./index";
 import { normalize, STOPWORDS } from "./normalize";
 import { findPaymentMode } from "./payment";
 import { confirmReply, REPLIES } from "./reply";
@@ -9,6 +9,11 @@ import { findPlanned, findSplit } from "./splitLoan";
 
 const YES = /\b(haan|han|haa|ha|haanji|hanji|yes|yeah|yep|yup|ya|save|save karo|ok|okay|okk|theek|thik|sahi|kar do|kardo|karo|done|confirm|correct|bilkul|right|sure|chalega|perfect|hmm haan|ji haan|haan ji)\b/g;
 const NO = /\b(nahi|nahin|nai|no|nope|cancel|mat|rehne do|rahne do|chhodo|chodo|chhod do|discard|hatao|hata do|stop|band karo|galat|wrong)\b/g;
+
+// "aur coke 40", "coke 40 bhi add karo": the user is adding, not correcting.
+const ADD_CUE = /\b(aur|and|plus|bhi|add|also|ek aur)\b/;
+// Words that make a parsed "item" really a yes/no/correction ("nahi 250 tha", "haan 300").
+const NOT_ITEM = new RegExp(`^(?:${YES.source.replace(/\\b/g, "")}|${NO.source.replace(/\\b/g, "")}|sorry|wait|oops|balki|i)$`);
 
 const lastIndex = (re: RegExp, s: string) => {
   let idx = -1;
@@ -58,6 +63,18 @@ export function parseCommand(text: string, items: ParsedItem[], ctx: Ctx): Comma
   const named = next.filter((i) =>
     tokens.some((t) => t.length > 2 && !STOPWORDS.has(t) && (i.description.toLowerCase().split(" ").includes(t) || i.person?.toLowerCase() === t)),
   );
+
+  // A new item while the card is open: "aur coke 40" appends instead of overwriting an amount.
+  if (named.length === 0) {
+    const fallbackTarget = next.find((i) => i.amount === null) ?? next.find((i) => i.suspicious) ?? (next.length === 1 ? next[0] : undefined);
+    const added = parseRules(text, { today: ctx.today, lastMode: next[next.length - 1]?.paymentMode, avgAmount: ctx.avgAmount }).filter(
+      (i) => i.amount !== null && i.description !== "Kharcha" && !i.description.toLowerCase().split(" ").some((w) => NOT_ITEM.test(w)),
+    );
+    if (added.length && (ADD_CUE.test(norm) || !fallbackTarget)) {
+      const all = [...next, ...added];
+      return { action: "edit", items: all, reply: confirmReply(all, ctx.today, ctx.lang) };
+    }
+  }
 
   // Payment mode edit: "cash mein tha", "sab upi tha"
   const pm = findPaymentMode(norm);
@@ -146,7 +163,16 @@ export function parseCommand(text: string, items: ParsedItem[], ctx: Ctx): Comma
 
   const yes = lastIndex(YES, norm);
   const no = lastIndex(NO, norm);
-  if (no >= 0 && no > yes) return { action: "cancel", items, reply: REPLIES.cancelled(ctx.lang) };
+  if (no >= 0 && no > yes) {
+    // "samosa hatao" / "samosa nahi tha" drops just that item; a bare "nahi" cancels the whole card.
+    if (named.length > 0 && named.length < next.length) {
+      const rest = next.filter((i) => !named.includes(i));
+      const removed = named.map((i) => (i.kind === "loan" ? i.person ?? i.description : i.description)).join(", ");
+      const prefix = ctx.lang === "hinglish" ? `${removed} hata diya.` : `Removed ${removed}.`;
+      return { action: "edit", items: rest, reply: `${prefix} ${confirmReply(rest, ctx.today, ctx.lang)}` };
+    }
+    return { action: "cancel", items, reply: REPLIES.cancelled(ctx.lang) };
+  }
   if (yes >= 0) return { action: "save", items, reply: "" };
   return { action: "unknown", items, reply: REPLIES.confirmHelp(ctx.lang) };
 }

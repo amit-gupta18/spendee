@@ -4,6 +4,7 @@ import { categorize } from "./categories";
 import { findDate } from "./dates";
 import { detectFee, feeDescription, findApp, findIncludedFee } from "./fees";
 import { normalize, segments, STOPWORDS, titleCase } from "./normalize";
+import { QUANTITY_UNITS } from "./numbers";
 import { findPaymentMode, stripPaymentMode } from "./payment";
 import { findLoan, findPlanned, findSplit } from "./splitLoan";
 
@@ -26,6 +27,28 @@ interface Draft {
 
 const isNum = (t: string) => /^\d+(\.\d+)?$/.test(t);
 const contentWords = (tokens: string[]) => tokens.filter((t) => !isNum(t) && !STOPWORDS.has(t) && t.length > 0);
+const isContent = (t?: string) => !!t && !isNum(t) && !STOPWORDS.has(t);
+
+/**
+ * Quantities are not prices: "2 kg aloo 60" → "aloo 60", "paneer 250 grams 90" → "paneer 90",
+ * "2 samose 30" → "samose 30" (a small count right before an item that has its own price later).
+ */
+function dropQuantities(tokens: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (isNum(t) && QUANTITY_UNITS.has(tokens[i + 1] ?? "")) {
+      i++; // skip the unit too
+      continue;
+    }
+    const n = Number(t);
+    const isCount =
+      isNum(t) && Number.isInteger(n) && n >= 1 && n <= 12 &&
+      !isContent(out[out.length - 1]) && isContent(tokens[i + 1]) && tokens.slice(i + 2).some(isNum);
+    if (!isCount) out.push(t);
+  }
+  return out;
+}
 
 /**
  * Rule-based Hinglish parser. Works with no API key and no network.
@@ -86,7 +109,7 @@ export function parseRules(text: string, ctx: ParseContext): ParsedItem[] {
     const included = loan ? null : findIncludedFee(seg);
     if (included) seg = included.rest;
 
-    tokens = seg.split(" ").filter(Boolean);
+    tokens = dropQuantities(seg.split(" ").filter(Boolean));
     const amountIdx = tokens.map((t, i) => (isNum(t) ? i : -1)).filter((i) => i >= 0);
 
     if (amountIdx.length === 0) {

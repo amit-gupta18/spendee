@@ -1,6 +1,6 @@
 import type { Category, PaymentMode, ReplyLanguage, SpendType } from "../../../shared/index";
 import { addDays, monthStart, weekStart } from "./dates";
-import { normalize } from "./normalize";
+import { normalize, STOPWORDS, titleCase } from "./normalize";
 import { findPaymentMode } from "./payment";
 
 // Voice questions: "Is hafte khane pe kitna gaya?", "Aaj kitna kharcha hua?", "How much on travel this month?"
@@ -15,6 +15,23 @@ export interface QuerySpec {
   paymentMode?: PaymentMode;
   loans?: boolean;
   fees?: boolean;
+  item?: string; // "momos ka kitna hua" → only entries whose description matches
+}
+
+// Words in a question that are about the question itself, not an item ("is hafte kitna gaya").
+const QUERY_WORDS = new Set(
+  (
+    "kitna kitne kitni how much what did do does spend spent spending kya batao bata hisaab hisab summary hua gaya laga lage lagaya " +
+    "aaj today kal yesterday pichle pichhle last previous this hafte hafta week mahine mahina mahene month din days " +
+    "bacha bache baaki baki budget limit ab tak so far till now overall pura poora tell me money paisa paise mujhe " +
+    "uda udaya udaye gaye nikle nikla expense expenses"
+  ).split(" "),
+);
+
+/** Case-insensitive pattern for an item name, tolerant of plurals: "momos" ~ "Momo", "samose" ~ "Samosa". */
+export function itemPattern(item: string): RegExp {
+  const stem = (w: string) => (w.length > 3 ? w.replace(/[seai]$/, "") : w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${item.split(" ").map(stem).join("\\w*\\s+")}`, "i");
 }
 
 const QUESTION = /\b(kitna|kitne|kitni|how much|kya kharcha|kharcha batao|hisaab batao|hisab batao|summary|total kya|what did i spend|how much did i|batao)\b/;
@@ -33,6 +50,9 @@ export function detectQuery(text: string, today: string): QuerySpec | null {
   } else if (/\b(pichle|pichhle|last)\s+(hafte|hafta|week)\b/.test(s)) {
     const ws = addDays(weekStart(today), -7);
     spec = { from: ws, to: addDays(ws, 6), periodLabel: { hinglish: "Pichle hafte", english: "Last week" } };
+  } else if (/\b(pichle|pichhle|last|previous)\s+(mahine|mahina|month|mahene)\b/.test(s)) {
+    const end = addDays(monthStart(today), -1);
+    spec = { from: monthStart(end), to: end, periodLabel: { hinglish: "Pichle mahine", english: "Last month" } };
   } else if (/\b(mahine|mahina|month|mahene)\b/.test(s)) {
     spec = { from: monthStart(today), to: today, periodLabel: { hinglish: "Is mahine", english: "This month" } };
   } else {
@@ -43,7 +63,7 @@ export function detectQuery(text: string, today: string): QuerySpec | null {
   if (fees) {
     spec.fees = true;
     // fee questions default to the whole month, not just this week
-    if (!/\b(aaj|today|kal|yesterday|hafte|hafta|week)\b/.test(s)) spec = { ...spec, from: monthStart(today), to: today, periodLabel: { hinglish: "Is mahine", english: "This month" } };
+    if (!/\b(aaj|today|kal|yesterday|hafte|hafta|week|mahine|mahina|month|mahene)\b/.test(s)) spec = { ...spec, from: monthStart(today), to: today, periodLabel: { hinglish: "Is mahine", english: "This month" } };
     return spec;
   }
 
@@ -58,12 +78,17 @@ export function detectQuery(text: string, today: string): QuerySpec | null {
 
   const pm = findPaymentMode(s);
   if (pm) spec.paymentMode = pm.mode;
+  else if (!spec.food && !spec.category && !spec.type && !spec.loans) {
+    const words = s.split(" ").filter((t) => t.length > 1 && !/^\d/.test(t) && !STOPWORDS.has(t) && !QUERY_WORDS.has(t));
+    if (words.length) spec.item = words.join(" ");
+  }
   return spec;
 }
 
 export function queryLabel(spec: QuerySpec, lang: ReplyLanguage): string {
   const h = lang === "hinglish";
   if (spec.fees) return h ? "app fees mein" : "on app fees";
+  if (spec.item) return h ? `${titleCase(spec.item)} pe` : `on ${titleCase(spec.item)}`;
   if (spec.food) return h ? "khane pe" : "on food";
   if (spec.category === "Life Infrastructure") return h ? "zaroori cheezon aur travel pe" : "on essentials and travel";
   if (spec.category) return h ? `${spec.category} pe` : `on ${spec.category}`;

@@ -5,7 +5,7 @@ import { parseCommand, plannedAnswer, yesNo } from "../src/parser/commands";
 import { addDays, findDate, weekStart } from "../src/parser/dates";
 import { parseRules } from "../src/parser/index";
 import { normalize } from "../src/parser/normalize";
-import { detectQuery } from "../src/parser/query";
+import { detectQuery, itemPattern, queryLabel } from "../src/parser/query";
 
 const today = "2026-11-29"; // a Sunday
 const ctx = { today, lastMode: null, avgAmount: 150 };
@@ -303,4 +303,59 @@ describe("impulse follow-up", () => {
     assert.equal(yesNo("nahi rehne do"), "no");
     assert.equal(yesNo("pata nahi kya"), "no");
   });
+});
+
+describe("audit regressions", () => {
+  const cctx = { today, lang: "hinglish" as const, avgAmount: 150 };
+  const pairs = (text: string) => parseRules(text, ctx).map((i) => [i.description, i.amount]);
+
+  it("a count before an item is not an extra expense", () =>
+    assert.deepEqual(pairs("chai 20 aur 2 samose 30"), [["Chai", 20], ["Samose", 30]]));
+  it("2 kg aloo 60", () => assert.deepEqual(pairs("2 kg aloo 60"), [["Aloo", 60]]));
+  it("dedh kilo aloo 40", () => assert.deepEqual(pairs("dedh kilo aloo 40"), [["Aloo", 40]]));
+  it("do kilo aloo 40", () => assert.deepEqual(pairs("do kilo aloo 40"), [["Aloo", 40]]));
+  it("500 ml doodh 30", () => assert.deepEqual(pairs("500 ml doodh 30"), [["Doodh", 30]]));
+  it("paneer 250 grams 90", () => assert.deepEqual(pairs("paneer 250 grams 90"), [["Paneer", 90]]));
+  it("2 plate chowmein keeps the other item", () =>
+    assert.deepEqual(pairs("momos 200 aur 2 plate chowmein 120"), [["Momos", 200], ["Chowmein", 120]]));
+  it("jacket 1, 200 is ₹1,200", () => assert.deepEqual(pairs("jacket 1, 200"), [["Jacket", 1200]]));
+  it("chai 20, 200 ka momos stays two items", () => assert.deepEqual(pairs("chai 20, 200 ka momos"), [["Chai", 20], ["Momos", 200]]));
+  it("chai 20, samosa 30, auto 80 is still 3 items", () =>
+    assert.deepEqual(pairs("chai 20, samosa 30, auto 80"), [["Chai", 20], ["Samosa", 30], ["Auto", 80]]));
+
+  const three = () => parseRules("chai 20, samosa 30, auto 80", ctx);
+  it("samosa hatao removes only samosa", () => {
+    const r = parseCommand("samosa hatao", three(), cctx);
+    assert.equal(r.action, "edit");
+    assert.deepEqual(r.items.map((i) => i.description), ["Chai", "Auto"]);
+  });
+  it("samosa nahi tha removes only samosa", () =>
+    assert.deepEqual(parseCommand("samosa nahi tha", three(), cctx).items.map((i) => i.description), ["Chai", "Auto"]));
+  it("nahi with no item still cancels", () => assert.equal(parseCommand("nahi", three(), cctx).action, "cancel"));
+  it("removing the only item cancels", () => assert.equal(parseCommand("momos hatao", parseRules("momos 200", ctx), cctx).action, "cancel"));
+  it("aur coke 40 appends", () => {
+    const r = parseCommand("aur coke 40", parseRules("momos 200", ctx), cctx);
+    assert.equal(r.action, "edit");
+    assert.deepEqual(r.items.map((i) => [i.description, i.amount]), [["Momos", 200], ["Coke", 40]]);
+  });
+  it("aur coke 40 appends to a multi-item card", () =>
+    assert.deepEqual(parseCommand("aur coke 40", three(), cctx).items.map((i) => i.amount), [20, 30, 80, 40]));
+  it("nahi, 250 tha is still a correction", () =>
+    assert.deepEqual(parseCommand("nahi, 250 tha", parseRules("momos 200", ctx), cctx).items.map((i) => i.amount), [250]));
+
+  it("galti se ... 40 is not undo", () => assert.equal(detectAction("galti se 2 baar chai le li 40"), null));
+  it("Amazon return 500 is not a settle", () => assert.equal(detectAction("Amazon return 500"), null));
+  it("phone clear karna 200 recharge is not a settle", () => assert.equal(detectAction("phone clear karna 200 recharge"), null));
+
+  it("pichle mahine is last month", () => {
+    const q = detectQuery("pichle mahine kitna gaya", today)!;
+    assert.deepEqual([q.from, q.to, q.periodLabel.english], ["2026-10-01", "2026-10-31", "Last month"]);
+  });
+  it("momos ka kitna hua filters on momos", () => {
+    const q = detectQuery("momos ka kitna hua", today)!;
+    assert.equal(q.item, "momos");
+    assert.match("Momos", itemPattern(q.item!));
+    assert.equal(queryLabel(q, "hinglish"), "Momos pe");
+  });
+  it("a plain question has no item filter", () => assert.equal(detectQuery("is hafte kitna gaya", today)!.item, undefined));
 });
