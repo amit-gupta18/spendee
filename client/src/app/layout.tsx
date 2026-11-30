@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
 import { Nav } from "@/components/Nav";
 import { APP_NAME, APP_TAGLINE } from "@/lib/config";
 import "@/styles/tokens.css";
@@ -7,8 +6,6 @@ import "@/styles/primitives.css";
 import "@/styles/shell.css";
 import "@/styles/home.css";
 import "@/styles/hisaab.css";
-
-const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800", "900"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
   title: `${APP_NAME}: voice expense tracker`,
@@ -26,7 +23,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-IN" className={inter.variable}>
+    <html lang="en-IN">
+      <head>
+        {/* Loaded by the browser, not at build time: next/font's build-time fetch breaks Docker/CI builds. */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" />
+      </head>
       <body>
         <Nav />
         <main className="container">{children}</main>
