@@ -48,6 +48,12 @@ export default function Home() {
     if (v.wantText) textRef.current?.focus();
   }, [v.wantText]);
 
+  // Set after mount so the server-rendered HTML never disagrees with the client's clock.
+  const [today, setToday] = useState("");
+  useEffect(() => {
+    setToday(new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }));
+  }, []);
+
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!text.trim()) return;
@@ -67,141 +73,169 @@ export default function Home() {
   const max7 = Math.max(1, ...(summary?.last7Days.map((d) => d.amount) ?? [1]));
 
   return (
-    <div className="home">
-      <div className="home-head">
-        <h1 className="title tagline">{APP_TAGLINE}</h1>
-        <StatusBadges health={health} offline={offline} />
+    <>
+      <div className="home">
+        <header className="home-hero">
+          <h1 className="title tagline">{APP_TAGLINE}</h1>
+          <div className="home-meta">
+            {today && <span className="home-date">{today}</span>}
+            <div className="home-badges">
+              <StatusBadges health={health} offline={offline} />
+            </div>
+          </div>
+        </header>
+
+        {offline && (
+          <div className="notice notice-error">
+            {h ? "Server se connect nahi ho raha. " : "Can't reach the server. "}
+            <code>docker compose up</code> {h ? "chal raha hai? Retry ho raha hai…" : "running? Retrying…"}
+          </div>
+        )}
+        {!v.voiceAvailable && health && (
+          <div className="notice notice-warn">
+            {h ? "Voice ke liye Chrome use kariye (desktop ya Android). Tab tak neeche type kariye." : "Use Chrome (desktop or Android) for voice. Meanwhile, type below."}
+          </div>
+        )}
+        {v.notice && (
+          <div className={`notice notice-${v.notice.kind}`} onClick={v.dismissNotice}>
+            {v.notice.text}
+          </div>
+        )}
+
+        {/* Bento grid from 640px of content width (see home.css); a plain column on phones. */}
+        <div className={`home-grid${summary ? "" : " home-grid-solo"}`}>
+          <section className={`voice-card card card-haldi voice-${v.phase}`}>
+            <MicButton phase={v.phase} level={v.level} onStart={v.listen} onStop={v.stopListening} disabled={offline} />
+            <div className="voice-side">
+              <p className={`status status-${v.phase}`} aria-live="polite">{status}</p>
+              {((v.interim || v.heard) || (v.reply && !v.pending)) && (
+                <div className="bubbles">
+                  {(v.interim || v.heard) && (
+                    <p className="bubble bubble-user">“{v.phase === "listening" ? v.interim || "…" : v.heard}”</p>
+                  )}
+                  {v.reply && !v.pending && <p className="bubble bubble-bot">🗣️ {v.reply}</p>}
+                </div>
+              )}
+              {v.followUp && !v.pending && (
+                <div className="followup">
+                  <button type="button" className="btn btn-small" onClick={() => void v.submitText("plan tha")}>✓ {h ? "Plan tha" : "Planned"}</button>
+                  <button type="button" className="btn btn-small chip-impulse" onClick={() => void v.submitText("mann kiya")}>⚡ {h ? "Mann kiya" : "Impulse"}</button>
+                  <button type="button" className="btn btn-small btn-ghost" onClick={() => void v.submitText("skip")}>{h ? "Chhodo" : "Skip"}</button>
+                </div>
+              )}
+              {v.canUndo && !v.pending && !v.followUp && v.phase === "idle" && (
+                <div className="after-save">
+                  <button type="button" className="link" onClick={() => void v.undo()}>↩ {h ? "Undo (ya boliye “last wala hatao”)" : "Undo (or say “undo”)"}</button>
+                </div>
+              )}
+
+              <form className="textbox" onSubmit={submit}>
+                <input
+                  ref={textRef}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder={v.pending ? (h ? "haan / nahi / 300 tha…" : "yes / no / 300…") : h ? "Ya type kariye: momos 200 upi" : "Or type: momos 200 upi"}
+                  aria-label="Type an entry"
+                  disabled={offline}
+                />
+                <button className="btn btn-primary send-btn" disabled={!text.trim() || offline}>
+                  {h ? "Bhejo" : "Send"}
+                </button>
+              </form>
+            </div>
+
+            <div className="examples">
+              <span className="label examples-label">{h ? "Try karein:" : "Try:"}</span>
+              <div className="examples-scroll">
+                {EXAMPLE_PHRASES.map((p) => (
+                  <button key={p} type="button" className="example" onClick={() => void v.submitText(p)} disabled={offline || !!v.pending}>
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {v.answer && (
+            <section className="card answer">
+              <div className="card-head">
+                <h2 className="num">{inr(v.answer.total)}</h2>
+                <button type="button" className="icon-btn" onClick={v.dismissAnswer} aria-label={h ? "Band karo" : "Close"}>✕</button>
+              </div>
+              <p>{v.answer.reply}</p>
+              {v.answer.matches.length > 0 && <ExpenseList expenses={v.answer.matches} groupByDay={false} />}
+            </section>
+          )}
+
+          {summary && (
+            <section className="stats" aria-label={h ? "Kharch ka hisaab" : "Spending summary"}>
+              <div className="card week-card">
+                <SpendBar spent={summary.week} limit={summary.weeklyLimit} label={h ? "Is hafte" : "This week"} lang={v.lang} />
+              </div>
+
+              <div className="stat-grid">
+                <div className="stat">
+                  <span className="label">{h ? "Aaj" : "Today"}</span>
+                  <strong className="stat-num num">{inr(summary.today)}</strong>
+                </div>
+                <div className="stat">
+                  <span className="label">{h ? "Is mahine" : "This month"}</span>
+                  <strong className="stat-num num">{inr(summary.month)}</strong>
+                </div>
+                <div className="stat stat-pos">
+                  <span className="label">{h ? "Lene hain" : "Owed to you"}</span>
+                  <strong className="stat-num num pos">{inr(summary.owedToMe)}</strong>
+                </div>
+                <div className="stat stat-neg">
+                  <span className="label">{h ? "Dene hain" : "You owe"}</span>
+                  <strong className="stat-num num neg">{inr(summary.iOwe)}</strong>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {summary && (
+            <section className="card trend-card" aria-label={h ? "Is mahine ka split" : "This month's split"}>
+              <p className="label">{h ? "Is mahine ka split" : "This month's split"}</p>
+              <div className="split-bar" aria-label="Need, want, saving this month">
+                {(["Need", "Want", "Saving"] as const).map((t) =>
+                  summary.byType[t] > 0 ? (
+                    <span key={t} className={`seg seg-${t.toLowerCase()}`} style={{ flex: summary.byType[t] }} title={`${t}: ${inr(summary.byType[t])}`} />
+                  ) : null,
+                )}
+              </div>
+              <div className="legend">
+                <span><i className="dot tag-need" /> Need {inr(summary.byType.Need)}</span>
+                <span><i className="dot tag-want" /> Want {inr(summary.byType.Want)}</span>
+                <span><i className="dot tag-saving" /> Future Me {inr(summary.byType.Saving)}</span>
+                {summary.impulsePercent !== null && <span className="chip chip-impulse">⚡ {summary.impulsePercent}% impulse</span>}
+              </div>
+
+              <p className="label spark-label">{h ? "Pichhle 7 din" : "Last 7 days"}</p>
+              <div className="spark" aria-label="Last 7 days">
+                {summary.last7Days.map((d, i, all) => (
+                  <div key={d.date} className={`spark-col${i === all.length - 1 ? " spark-today" : ""}`} title={`${d.date}: ${inr(d.amount)}`}>
+                    <div className="spark-bar" style={{ height: `${Math.max(3, (d.amount / max7) * 100)}%` }} />
+                    <span>{shortDay(d.date)}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {summary && <FeeXray fees={summary.fees} lang={v.lang} />}
+
+          <section className="card home-recent">
+            <div className="card-head">
+              <h2>{h ? "Haal ki entries" : "Recent"}</h2>
+              <Link href="/expenses" className="link">{h ? "Sab dekho →" : "See all →"}</Link>
+            </div>
+            {ready ? <ExpenseList expenses={recent} groupByDay={false} /> : <p className="muted center">…</p>}
+          </section>
+        </div>
       </div>
 
-      {offline && (
-        <div className="notice notice-error">
-          {h ? "Server se connect nahi ho raha. " : "Can't reach the server. "}
-          <code>docker compose up</code> {h ? "chal raha hai? Retry ho raha hai…" : "running? Retrying…"}
-        </div>
-      )}
-      {!v.voiceAvailable && health && (
-        <div className="notice notice-warn">
-          {h ? "Voice ke liye Chrome use kariye (desktop ya Android). Tab tak neeche type kariye." : "Use Chrome (desktop or Android) for voice. Meanwhile, type below."}
-        </div>
-      )}
-      {v.notice && (
-        <div className={`notice notice-${v.notice.kind}`} onClick={v.dismissNotice}>
-          {v.notice.text}
-        </div>
-      )}
-
-      <section className="voice-card card">
-        <MicButton phase={v.phase} level={v.level} onStart={v.listen} onStop={v.stopListening} disabled={offline} />
-        <p className="status" aria-live="polite">{status}</p>
-        {(v.interim || v.heard) && (
-          <p className="bubble bubble-user">“{v.phase === "listening" ? v.interim || "…" : v.heard}”</p>
-        )}
-        {v.reply && !v.pending && <p className="bubble bubble-bot">🗣️ {v.reply}</p>}
-        {v.followUp && !v.pending && (
-          <div className="followup">
-            <button type="button" className="btn btn-small" onClick={() => void v.submitText("plan tha")}>✓ {h ? "Plan tha" : "Planned"}</button>
-            <button type="button" className="btn btn-small chip-impulse" onClick={() => void v.submitText("mann kiya")}>⚡ {h ? "Mann kiya" : "Impulse"}</button>
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => void v.submitText("skip")}>{h ? "Chhodo" : "Skip"}</button>
-          </div>
-        )}
-        {v.canUndo && !v.pending && !v.followUp && v.phase === "idle" && (
-          <div className="after-save">
-            <button type="button" className="link" onClick={() => void v.undo()}>↩ {h ? "Undo (ya boliye “last wala hatao”)" : "Undo (or say “undo”)"}</button>
-          </div>
-        )}
-
-        <form className="textbox" onSubmit={submit}>
-          <input
-            ref={textRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={v.pending ? (h ? "haan / nahi / 300 tha…" : "yes / no / 300…") : h ? "Ya type kariye: momos 200 upi" : "Or type: momos 200 upi"}
-            aria-label="Type an entry"
-            disabled={offline}
-          />
-          <button className="btn btn-primary" disabled={!text.trim() || offline}>
-            {h ? "Bhejo" : "Send"}
-          </button>
-        </form>
-
-        <div className="examples">
-          <span className="muted small">{h ? "Try karein:" : "Try:"}</span>
-          {EXAMPLE_PHRASES.map((p) => (
-            <button key={p} type="button" className="example" onClick={() => void v.submitText(p)} disabled={offline || !!v.pending}>
-              {p}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {v.answer && (
-        <section className="card answer">
-          <div className="card-head">
-            <h2>{inr(v.answer.total)}</h2>
-            <button className="link" onClick={v.dismissAnswer}>✕</button>
-          </div>
-          <p>{v.answer.reply}</p>
-          {v.answer.matches.length > 0 && <ExpenseList expenses={v.answer.matches} groupByDay={false} />}
-        </section>
-      )}
-
-      {summary && (
-        <section className="card stats">
-          <div className="stat-row">
-            <div className="stat">
-              <span className="muted small">{h ? "Aaj" : "Today"}</span>
-              <strong>{inr(summary.today)}</strong>
-            </div>
-            <div className="stat">
-              <span className="muted small">{h ? "Is mahine" : "This month"}</span>
-              <strong>{inr(summary.month)}</strong>
-            </div>
-            <div className="stat">
-              <span className="muted small">{h ? "Lene hain" : "Owed to you"}</span>
-              <strong className="pos">{inr(summary.owedToMe)}</strong>
-            </div>
-            <div className="stat">
-              <span className="muted small">{h ? "Dene hain" : "You owe"}</span>
-              <strong className="neg">{inr(summary.iOwe)}</strong>
-            </div>
-          </div>
-          <SpendBar spent={summary.week} limit={summary.weeklyLimit} />
-
-          <div className="split-bar" aria-label="Need, want, saving this month">
-            {(["Need", "Want", "Saving"] as const).map((t) =>
-              summary.byType[t] > 0 ? (
-                <span key={t} className={`seg seg-${t.toLowerCase()}`} style={{ flex: summary.byType[t] }} title={`${t}: ${inr(summary.byType[t])}`} />
-              ) : null,
-            )}
-          </div>
-          <div className="legend">
-            <span><i className="dot tag-need" /> Need {inr(summary.byType.Need)}</span>
-            <span><i className="dot tag-want" /> Want {inr(summary.byType.Want)}</span>
-            <span><i className="dot tag-saving" /> Future Me {inr(summary.byType.Saving)}</span>
-            {summary.impulsePercent !== null && <span className="chip chip-impulse">⚡ {summary.impulsePercent}% impulse</span>}
-          </div>
-
-          <div className="spark" aria-label="Last 7 days">
-            {summary.last7Days.map((d) => (
-              <div key={d.date} className="spark-col" title={`${d.date}: ${inr(d.amount)}`}>
-                <div className="spark-bar" style={{ height: `${Math.max(3, (d.amount / max7) * 100)}%` }} />
-                <span>{shortDay(d.date)}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {summary && <FeeXray fees={summary.fees} lang={v.lang} />}
-
-      <section className="card">
-        <div className="card-head">
-          <h2>{h ? "Haal ki entries" : "Recent"}</h2>
-          <Link href="/expenses" className="link">{h ? "Sab dekho →" : "See all →"}</Link>
-        </div>
-        {ready ? <ExpenseList expenses={recent} groupByDay={false} /> : <p className="muted center">…</p>}
-      </section>
-
+      {/* Sheets sit outside .home: it is a size container, which would trap their position: fixed. */}
       {v.pending?.action && (
         <ActionCard
           action={v.pending.action}
@@ -227,6 +261,6 @@ export default function Home() {
           onListen={v.phase === "listening" ? v.stopListening : v.listen}
         />
       )}
-    </div>
+    </>
   );
 }

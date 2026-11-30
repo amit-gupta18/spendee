@@ -19,15 +19,29 @@ interface Props {
 
 const TYPE_CLASS = { Need: "tag-need", Want: "tag-want", Saving: "tag-saving" } as const;
 
+/** "Boliye: haan · nahi · …" with each voice command as a small pill. Shared with ActionCard. */
+export function SayHint({ listening, h, say }: { listening: boolean; h: boolean; say: string[] }) {
+  return (
+    <p className="hint" aria-live="polite">
+      {listening && <span className="hint-live">{h ? "Sun raha hoon… " : "Listening… "}</span>}
+      <span className="hint-lead">{h ? "Boliye:" : "Say:"}</span>
+      {say.map((s) => (
+        <kbd key={s} className="say">{s}</kbd>
+      ))}
+    </p>
+  );
+}
+
 export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRemove, onSave, onCancel, onListen }: Props) {
   const h = lang === "hinglish";
   const ready = items.filter((i) => i.amount !== null).length;
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Confirm entries">
-      <div className="sheet">
+      <div className="sheet voice-sheet">
+        <div className="sheet-handle" aria-hidden />
         <div className="sheet-head">
-          <span className="sheet-title">{h ? "Sahi hai?" : "Is this right?"}</span>
-          <span className="muted small">{source === "ai" ? "✦ smart parse" : "rule parser"}</span>
+          <span className="sheet-title sheet-title-lg">{h ? "Sahi hai?" : "Is this right?"}</span>
+          <span className={`badge ${source === "ai" ? "badge-coin" : ""}`}>{source === "ai" ? "✦ smart parse" : "rule parser"}</span>
         </div>
         {reply && <p className="assistant-line">🗣️ {reply}</p>}
 
@@ -45,20 +59,21 @@ export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRem
                       : onChange(i, { description: e.target.value })
                   }
                 />
-                <label className="ci-amount">
-                  <span>₹</span>
-                  <input
-                    inputMode="numeric"
-                    placeholder={h ? "kitna?" : "how much?"}
-                    value={it.amount ?? ""}
-                    aria-label="Amount"
-                    onChange={(e) => {
-                      const n = Number(e.target.value.replace(/[^\d.]/g, ""));
-                      onChange(i, { amount: e.target.value === "" || !Number.isFinite(n) ? null : n, suspicious: false });
-                    }}
-                  />
-                </label>
+                <button type="button" className="icon-btn ci-remove" onClick={() => onRemove(i)} aria-label="Remove item">✕</button>
               </div>
+              <label className="ci-amount">
+                <span aria-hidden>₹</span>
+                <input
+                  inputMode="numeric"
+                  placeholder={h ? "kitna?" : "how much?"}
+                  value={it.amount ?? ""}
+                  aria-label="Amount"
+                  onChange={(e) => {
+                    const n = Number(e.target.value.replace(/[^\d.]/g, ""));
+                    onChange(i, { amount: e.target.value === "" || !Number.isFinite(n) ? null : n, suspicious: false });
+                  }}
+                />
+              </label>
               <div className="ci-meta">
                 {it.kind === "loan" ? (
                   <span className="tag tag-loan">{it.direction === "lent" ? (h ? "Udhaar diya" : "Lent") : h ? "Udhaar liya" : "Borrowed"}</span>
@@ -77,7 +92,7 @@ export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRem
                   ))}
                 </select>
                 <span className="chip">{dayLabel(it.date)}</span>
-                {it.kind === "expense" && <span className="muted small">{it.category}</span>}
+                {it.kind === "expense" && <span className="ci-cat">{it.category}</span>}
                 {it.fee && <span className="chip chip-fee">🧾 {it.fee.kind === "other" ? "fee" : `${it.fee.kind} fee`}</span>}
                 {it.kind === "expense" && !it.fee && it.type === "Want" && (
                   <button
@@ -89,7 +104,6 @@ export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRem
                     {it.planned === false ? "⚡ mann kiya" : it.planned === true ? "✓ plan tha" : h ? "plan / mann?" : "planned?"}
                   </button>
                 )}
-                <button type="button" className="ci-remove" onClick={() => onRemove(i)} aria-label="Remove item">✕</button>
               </div>
               {it.split && it.amount !== null && (
                 <p className="ci-split">
@@ -100,7 +114,7 @@ export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRem
                 </p>
               )}
               {it.amount === null && <p className="ci-warn">{h ? `${it.description} kitne ka tha? Boliye ya likhiye.` : `How much was ${it.description}?`}</p>}
-              {it.suspicious && <p className="ci-warn">{h ? "Bada amount hai, ek baar check kar lijiye." : "That's a big amount, please double-check."}</p>}
+              {it.suspicious && <p className="ci-warn ci-warn-soft">{h ? "Bada amount hai, ek baar check kar lijiye." : "That's a big amount, please double-check."}</p>}
             </li>
           ))}
         </ul>
@@ -112,14 +126,11 @@ export function ConfirmCard({ items, reply, phase, source, lang, onChange, onRem
           <button type="button" className={`btn btn-mic ${phase === "listening" ? "on" : ""}`} onClick={onListen} aria-label="Answer by voice">
             🎙️
           </button>
-          <button type="button" className="btn btn-primary" onClick={onSave} disabled={ready === 0}>
+          <button type="button" className="btn btn-haldi btn-lg sheet-save" onClick={onSave} disabled={ready === 0}>
             {h ? `Haan, save${ready > 1 ? ` (${ready})` : ""}` : `Save${ready > 1 ? ` (${ready})` : ""}`}
           </button>
         </div>
-        <p className="hint">
-          {phase === "listening" ? (h ? "Sun raha hoon… " : "Listening… ") : ""}
-          {h ? "Boliye: “haan”, “nahi”, “300 tha”, “cash mein tha”, “kal tha”" : "Say: “yes”, “no”, “it was 300”, “cash”, “yesterday”"}
-        </p>
+        <SayHint listening={phase === "listening"} h={h} say={h ? ["haan", "nahi", "300 tha", "cash mein tha", "kal tha"] : ["yes", "no", "it was 300", "cash", "yesterday"]} />
       </div>
     </div>
   );

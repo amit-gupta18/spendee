@@ -290,7 +290,7 @@ async function api(path, init) {
     await page.fill(".textbox input", "Coffee 90 upi");
     await page.click(".textbox button");
     await page.waitForSelector(".sheet");
-    await page.click(".sheet .btn-primary");
+    await page.click(".sheet .btn-haldi");
     await waitForSpoken(page, /^Saved/);
   });
 

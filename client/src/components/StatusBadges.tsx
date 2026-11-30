@@ -11,8 +11,8 @@ export function StatusBadges({ health, offline }: { health: Health | null; offli
       {health.ai === "on" ? (
         <span className="badge badge-green" title="OpenAI transcription and parsing are on">✦ Smart mode: on</span>
       ) : (
-        <span className="badge" title="Set OPENAI_API_KEY on the server to enable OpenAI. Everything still works without it.">
-          Smart mode: off (key not set)
+        <span className="badge badge-quiet" title="Set OPENAI_API_KEY on the server to enable OpenAI. Everything still works without it.">
+          Smart mode off<span className="sr-only"> (key not set)</span>
         </span>
       )}
     </div>
