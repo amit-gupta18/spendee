@@ -1,9 +1,12 @@
 # One command: `docker compose up`  →  app on http://localhost:3000
 # No .env file and no API keys are needed. See .env.example for optional settings.
+# Prebuilt images (built by GitHub Actions): `docker compose pull && docker compose up -d`.
+# MUNSHI_TAG picks a branch build, e.g. MUNSHI_TAG=munshi-ui-revamp (default: latest from main).
 name: spendee
 
 services:
   client:
+    image: ghcr.io/amit-gupta18/munshi-client:${MUNSHI_TAG:-latest}
     build:
       context: .
       dockerfile: client/Dockerfile
@@ -16,6 +19,7 @@ services:
     restart: unless-stopped
 
   server:
+    image: ghcr.io/amit-gupta18/munshi-server:${MUNSHI_TAG:-latest}
     build:
       context: .
       dockerfile: server/Dockerfile
@@ -28,6 +32,9 @@ services:
       - OPENAI_PARSE_MODEL=${OPENAI_PARSE_MODEL:-}
       - OPENAI_TRANSCRIBE_MODEL=${OPENAI_TRANSCRIBE_MODEL:-}
       - OPENAI_TTS_MODEL=${OPENAI_TTS_MODEL:-}
+      - OPENAI_TTS_VOICE=${OPENAI_TTS_VOICE:-}
+      - OPENAI_MAX_CALLS_PER_MIN=${OPENAI_MAX_CALLS_PER_MIN:-}
+      - OPENAI_PARSE_MODE=${OPENAI_PARSE_MODE:-}
       - APP_TIMEZONE=${APP_TIMEZONE:-Asia/Kolkata}
     depends_on:
       mongo:

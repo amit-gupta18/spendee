@@ -10,10 +10,14 @@ export const config = {
     get apiKey() {
       return (process.env.OPENAI_API_KEY || "").trim();
     },
-    parseModel: process.env.OPENAI_PARSE_MODEL || "gpt-4.1-mini",
-    transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe",
+    parseModel: process.env.OPENAI_PARSE_MODEL || "gpt-5.4-mini",
+    transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-4o-transcribe",
     ttsModel: process.env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts",
-    ttsVoice: process.env.OPENAI_TTS_VOICE || "alloy",
+    ttsVoice: process.env.OPENAI_TTS_VOICE || "coral",
+    // Shared cap across transcribe + parse + tts. Over it, the app uses its free fallbacks.
+    maxCallsPerMinute: Number(process.env.OPENAI_MAX_CALLS_PER_MIN) || 30,
+    // "auto": skip the model when the rules parser fully understood the sentence. "always": every entry goes to the model.
+    parseMode: process.env.OPENAI_PARSE_MODE === "always" ? "always" : "auto",
   },
 };
 

@@ -1,15 +1,16 @@
 import { Router } from "express";
 import multer from "multer";
 import type { CommandResult, FollowUp, ParsedItem, ParseResult, PendingAction } from "../../../shared/index";
+import { AiBusyError } from "../ai/budget";
 import { KeyNotSetError, parseWithAI, speak, transcribe } from "../ai/openai";
-import { aiEnabled } from "../config";
+import { aiEnabled, config } from "../config";
 import { getSettings, ExpenseModel, LoanModel } from "../db/models";
 import { detectAction } from "../parser/actions";
 import { parseCommand, plannedAnswer, yesNo } from "../parser/commands";
 import { isFood } from "../parser/categories";
 import { normalize, parseRules } from "../parser/index";
 import { formatINR } from "../parser/numbers";
-import { detectQuery, queryLabel } from "../parser/query";
+import { detectQuery, itemPattern, queryLabel } from "../parser/query";
 import { confirmReply, REPLIES, savedReply } from "../parser/reply";
 import { executeAction, prepareAction, settleQuestion } from "../services/actions";
 import { saveItems, setPlanned } from "../services/entries";
@@ -29,6 +30,7 @@ voice.post("/transcribe", upload.single("audio"), async (req, res) => {
     res.json({ text });
   } catch (err) {
     if (err instanceof KeyNotSetError) return res.status(400).json(keyNotSet);
+    if (err instanceof AiBusyError) return res.status(503).json({ error: "ai_busy", message: "Smart transcription is pausing; using browser speech." });
     console.error("[transcribe]", (err as Error).message);
     res.status(502).json({ error: "transcribe_failed", message: "Transcription failed, falling back to browser speech." });
   }
@@ -43,6 +45,7 @@ voice.post("/tts", async (req, res) => {
     const audio = await speak(text);
     res.set("Content-Type", "audio/mpeg").send(audio);
   } catch (err) {
+    if (err instanceof AiBusyError) return res.status(503).json({ error: "ai_busy" });
     console.error("[tts]", (err as Error).message);
     res.status(502).json({ error: "tts_failed" });
   }
@@ -80,6 +83,7 @@ voice.post("/parse", async (req, res) => {
     if (q.type) filter.type = q.type;
     if (q.paymentMode) filter.paymentMode = q.paymentMode;
     if (q.fees) filter["fee.app"] = { $exists: true };
+    if (q.item) filter.description = itemPattern(q.item);
     matches = await ExpenseModel.find(filter).sort({ date: -1, createdAt: -1 }).lean();
     if (q.food) matches = matches.filter((m) => isFood(m.description));
     total = matches.reduce((s, m) => s + m.amount, 0);
@@ -97,34 +101,40 @@ voice.post("/parse", async (req, res) => {
   }
 
   const act = detectAction(transcript);
+  // A settle with no matching loan is probably an ordinary entry ("maine phone wapas kiya 500"): parse it as one.
+  let noLoanReply = "";
   if (act) {
     const prepared = await prepareAction(act, lang);
     if (prepared.action) {
       return res.json({ type: "action", action: prepared.action, reply: prepared.reply, source: "rules", transcript } satisfies ParseResult);
     }
-    return res.json({ type: "unknown", reply: prepared.reply, source: "rules", transcript } satisfies ParseResult);
+    if (act.type !== "settle") return res.json({ type: "unknown", reply: prepared.reply, source: "rules", transcript } satisfies ParseResult);
+    noLoanReply = prepared.reply;
   }
 
   let items: ParsedItem[] = [];
   let source: "ai" | "rules" = "rules";
-  if (aiEnabled()) {
+  // Rules first: when they fully understood the sentence, the model call is skipped.
+  const ruled = parseRules(transcript, ctx);
+  const rulesSure = ruled.length > 0 && ruled.every((i) => i.amount !== null && i.confidence >= 0.9);
+  if (aiEnabled() && !(config.openai.parseMode === "auto" && rulesSure)) {
     try {
       items = await parseWithAI(transcript, ctx);
       source = "ai";
     } catch (err) {
-      console.warn("[parse] AI failed, using rules:", (err as Error).message);
+      if (!(err instanceof AiBusyError)) console.warn("[parse] AI failed, using rules:", (err as Error).message);
     }
   }
   // Rules are the fallback, and also a safety net when the model returns nothing.
   if (items.length === 0) {
-    items = parseRules(transcript, ctx);
+    items = ruled;
     source = "rules";
   }
 
   // Items with neither an amount nor a recognisable word are noise ("blah blah weather").
   const usable = items.filter((i) => i.amount !== null || (i.description !== "Kharcha" && i.confidence >= 0.3));
   if (usable.length === 0) {
-    return res.json({ type: "unknown", reply: REPLIES.unknown(lang), source: "rules", transcript } satisfies ParseResult);
+    return res.json({ type: "unknown", reply: noLoanReply || REPLIES.unknown(lang), source: "rules", transcript } satisfies ParseResult);
   }
   res.json({ type: "entries", items: usable, reply: confirmReply(usable, ctx.today, lang), source, transcript } satisfies ParseResult);
 });

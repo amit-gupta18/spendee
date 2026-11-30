@@ -1,6 +1,7 @@
 import OpenAI, { toFile } from "openai";
 import { CATEGORIES, CATEGORY_TYPE, FEE_KINDS, PAYMENT_MODES, type Category, type FeeKind, type ParsedItem, type PaymentMode } from "../../../shared/index";
 import { aiEnabled, config } from "../config";
+import { Lru, withBudget } from "./budget";
 import { addDays } from "../parser/dates";
 import { isSuspicious, type ParseContext } from "../parser/index";
 
@@ -19,7 +20,8 @@ function getClient(): OpenAI {
   if (!aiEnabled()) throw new KeyNotSetError();
   if (!client || clientKey !== config.openai.apiKey) {
     clientKey = config.openai.apiKey;
-    client = new OpenAI({ apiKey: clientKey, timeout: 15_000, maxRetries: 1 });
+    // No SDK retries: a retry on 429 doubles traffic, and every caller has a free fallback.
+    client = new OpenAI({ apiKey: clientKey, timeout: 15_000, maxRetries: 0 });
   }
   return client;
 }
@@ -32,24 +34,32 @@ const TRANSCRIBE_PROMPT =
 export async function transcribe(audio: Buffer, mimetype: string, lang: string): Promise<string> {
   const ext = mimetype.includes("mp4") ? "mp4" : mimetype.includes("ogg") ? "ogg" : mimetype.includes("wav") ? "wav" : "webm";
   const file = await toFile(audio, `speech.${ext}`, { type: mimetype || "audio/webm" });
-  const res = await getClient().audio.transcriptions.create({
+  const res = await withBudget("transcribe", () => getClient().audio.transcriptions.create({
     file,
     model: config.openai.transcribeModel,
     prompt: TRANSCRIBE_PROMPT,
     ...(lang.startsWith("hi") ? {} : { language: "en" }),
-  });
+  }));
   return (res.text ?? "").trim();
 }
 
+// Replies repeat a lot ("Save karun?", "Ho gaya!"), so cache the audio.
+const ttsCache = new Lru<Buffer>(80);
+
 export async function speak(text: string): Promise<Buffer> {
-  const res = await getClient().audio.speech.create({
+  const key = `${config.openai.ttsModel}|${config.openai.ttsVoice}|${text}`;
+  const hit = ttsCache.get(key);
+  if (hit) return hit;
+  const res = await withBudget("tts", () => getClient().audio.speech.create({
     model: config.openai.ttsModel,
     voice: config.openai.ttsVoice as "alloy",
     input: text,
     instructions: "Speak in a warm, friendly Indian English accent. Hindi words are written in Roman script; pronounce them naturally.",
     response_format: "mp3",
-  });
-  return Buffer.from(await res.arrayBuffer());
+  }));
+  const audio = Buffer.from(await res.arrayBuffer());
+  ttsCache.set(key, audio);
+  return audio;
 }
 
 const ITEM_SCHEMA = {
@@ -115,18 +125,35 @@ interface AiItem {
   feeApp: string | null;
 }
 
+// Same sentence on the same day (example chips, retries) → same answer, no second call.
+const parseCache = new Lru<string>(200);
+
 export async function parseWithAI(text: string, ctx: ParseContext): Promise<ParsedItem[]> {
-  const res = await getClient().chat.completions.create({
-    model: config.openai.parseModel,
-    temperature: 0,
+  const model = config.openai.parseModel;
+  const key = `${model}|${ctx.today}|${text.trim().toLowerCase()}`;
+  const content = parseCache.get(key) ?? (await callParse(text, ctx, model));
+  parseCache.set(key, content);
+  return toItems(content, ctx);
+}
+
+async function callParse(text: string, ctx: ParseContext, model: string): Promise<string> {
+  // GPT-5 family models reject temperature; they take a reasoning effort instead.
+  const tuning = model.startsWith("gpt-5") || /^o\d/.test(model) ? { reasoning_effort: "low" as const } : { temperature: 0 };
+  const res = await withBudget("parse", () => getClient().chat.completions.create({
+    model,
+    ...tuning,
     messages: [
       { role: "system", content: systemPrompt(ctx.today) },
       { role: "user", content: text },
     ],
     response_format: { type: "json_schema", json_schema: { name: "expense_entries", strict: true, schema: ITEM_SCHEMA as unknown as Record<string, unknown> } },
-  });
+  }));
   const content = res.choices[0]?.message?.content;
   if (!content) throw new Error("empty AI response");
+  return content;
+}
+
+function toItems(content: string, ctx: ParseContext): ParsedItem[] {
   const parsed = JSON.parse(content) as { items: AiItem[] };
   if (!Array.isArray(parsed.items)) throw new Error("bad AI response");
 

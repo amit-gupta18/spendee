@@ -51,6 +51,9 @@ interface Options {
   onSaved: (summary?: Summary) => void;
 }
 
+/** While set in the future, OpenAI transcription is skipped and the browser listener is used. */
+let sttPausedUntil = 0;
+
 export function useVoiceAssistant({ health, settings, onSaved }: Options) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [interim, setInterim] = useState("");
@@ -68,6 +71,8 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
   const pendingRef = useRef<Pending | null>(null);
   const listenerRef = useRef<Listener | null>(null);
   const confusedRef = useRef(0);
+  const sayIdRef = useRef(0);
+  const busyRef = useRef(false); // a save / command / parse request is in flight
   const settingsRef = useRef(settings);
   const healthRef = useRef(health);
   settingsRef.current = settings;
@@ -88,6 +93,7 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
 
   const say = useCallback(async (text: string) => {
     if (!text) return;
+    const id = ++sayIdRef.current;
     setReply(text);
     setPhase("speaking");
     const s = settingsRef.current;
@@ -102,12 +108,26 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
     } catch {
       await speakBrowser(text, speechLang, rupeeWord);
     }
-    setPhase("idle");
+    // Tapping the mic interrupts speech: don't flip an active listen (or a newer reply) back to idle.
+    if (sayIdRef.current === id && !listenerRef.current) setPhase("idle");
   }, []);
 
   // listen and handleText call each other (hands-free loop), so keep them in refs.
   const listenRef = useRef<() => Promise<void>>(async () => {});
   const handleTextRef = useRef<(text: string) => Promise<void>>(async () => {});
+  /** Hands-free re-listen, unless the user already started listening themselves. */
+  const autoListen = () => {
+    if (!listenerRef.current) void listenRef.current();
+  };
+  /** Marks a request as in flight so a second save / submit is ignored until it returns. */
+  const inFlight = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    busyRef.current = true;
+    try {
+      return await fn();
+    } finally {
+      busyRef.current = false;
+    }
+  };
 
   /** After any save: refresh, speak the summary, then (maybe) ask "Plan tha ya mann kiya?" hands-free. */
   const afterSave = useCallback(
@@ -118,13 +138,14 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
       setCanUndo(undoable);
       if (r.followUp) setFollowUp(r.followUp);
       await say(r.reply);
-      if (r.followUp) void listenRef.current();
+      if (r.followUp) autoListen();
     },
     [onSaved, say],
   );
 
   const handleText = useCallback(
     async (raw: string) => {
+      if (busyRef.current) return; // a request is already in flight (double submit)
       const text = raw.trim();
       setHeard(text);
       setInterim("");
@@ -136,7 +157,7 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
         const fu = followUpRef.current;
         if (fu) {
           setFollowUp(null);
-          const r = await api.followup(text, fu.ids);
+          const r = await inFlight(() => api.followup(text, fu.ids));
           if (r.handled) {
             if (r.summary) onSaved(r.summary);
             await say(r.reply ?? "");
@@ -147,7 +168,7 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
         const current = pendingRef.current;
         if (current) {
           // A card is open: this is yes / no / a correction.
-          const r = await api.command(text, current.items, current.transcript, current.action);
+          const r = await inFlight(() => api.command(text, current.items, current.transcript, current.action));
           if (r.action === "save") {
             await afterSave(r, !current.action);
           } else if (r.action === "cancel") {
@@ -158,27 +179,27 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
             setPending({ ...current, items: r.items, action: r.pendingAction ?? current.action });
             confusedRef.current = 0;
             await say(r.reply);
-            void listenRef.current();
+            autoListen();
           } else {
             confusedRef.current++;
             await say(r.reply);
-            if (confusedRef.current < 2) void listenRef.current();
+            if (confusedRef.current < 2) autoListen();
           }
           return;
         }
 
         setAnswer(null);
-        const r = await api.parse(text);
+        const r = await inFlight(() => api.parse(text));
         if (r.type === "entries") {
           setPending({ items: r.items, transcript: r.transcript, source: r.source });
           confusedRef.current = 0;
           await say(r.reply);
-          void listenRef.current(); // hands-free: wait for "haan" / "nahi" / "300 tha"
+          autoListen(); // hands-free: wait for "haan" / "nahi" / "300 tha"
         } else if (r.type === "action") {
           setPending({ items: [], transcript: r.transcript, source: "rules", action: r.action });
           confusedRef.current = 0;
           await say(r.reply);
-          void listenRef.current();
+          autoListen();
         } else if (r.type === "query") {
           setAnswer({ reply: r.reply, total: r.total, matches: r.matches });
           await say(r.reply);
@@ -218,8 +239,19 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
     const speechLang = settingsRef.current?.speechLang ?? "en-IN";
     const opts = { lang: speechLang, onInterim: setInterim, onLevel: setLevel };
     const listener =
-      ai && hasRecorder()
-        ? listenRecorder({ ...opts, transcribe: async (blob) => (await api.transcribe(blob, speechLang)).text })
+      ai && hasRecorder() && Date.now() > sttPausedUntil
+        ? listenRecorder({
+            ...opts,
+            transcribe: async (blob) => {
+              try {
+                return (await api.transcribe(blob, speechLang)).text;
+              } catch (err) {
+                // Rate-limited or failing: use free browser speech for a minute instead of hammering the API.
+                sttPausedUntil = Date.now() + 60_000;
+                throw err;
+              }
+            },
+          })
         : listenWebSpeech(opts);
     listenerRef.current = listener;
     const res = await listener.result;
@@ -274,11 +306,11 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
 
   const save = useCallback(async () => {
     const p = pendingRef.current;
-    if (!p) return;
+    if (!p || busyRef.current) return; // ignore a double tap while the save is in flight
     listenerRef.current?.abort();
     setPhase("thinking");
     try {
-      const r = await api.saveEntries(p.items, p.transcript, p.action);
+      const r = await inFlight(() => api.saveEntries(p.items, p.transcript, p.action));
       await afterSave(r, !p.action);
     } catch (e) {
       setPhase("idle");
@@ -287,11 +319,12 @@ export function useVoiceAssistant({ health, settings, onSaved }: Options) {
   }, [afterSave]);
 
   const undo = useCallback(async () => {
+    if (busyRef.current) return;
     listenerRef.current?.abort();
     setFollowUp(null);
     setCanUndo(false);
     try {
-      const r = await api.undo();
+      const r = await inFlight(() => api.undo());
       if (r.summary) onSaved(r.summary);
       await say(r.reply);
     } catch (e) {
